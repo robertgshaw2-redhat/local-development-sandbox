@@ -12,12 +12,16 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from github_config import read_config
+from github_config import read_config, valid_repo
 
-root = Path.home() / ".config/github-apps/vllm"
+root = Path.home() / ".config/github-apps/oss-agent-dev"
+# Keep existing App and Keychain credentials usable after upgrading.
+legacy_root = root.with_name("vllm")
+if not root.exists() and legacy_root.exists():
+    root = legacy_root
 key = root / "private-key.pem"
 meta = root / "app.json"
-OWNER, BOT_LOGIN, APP_SERVICE, PROJECTS = read_config()
+OWNER, BOT_LOGIN, APP_SERVICE = read_config()
 permissions = dict(
     contents="write",
     pull_requests="write",
@@ -192,11 +196,51 @@ def token(repo):
 
 
 def validate(repo):
-    if not re.fullmatch(OWNER + r"/[A-Za-z0-9_.-]+", repo, re.I) or repo.split("/")[
-        1
-    ] in (".", ".."):
+    owner, _, name = repo.partition("/")
+    if owner.lower() != OWNER or not valid_repo(name):
         sys.exit("Expected a personal repository under " + OWNER)
     return repo
+
+
+def discover(repo, access):
+    info = api("repos/" + validate(repo), access)
+    full = info.get("full_name", "")
+    if full.lower() != repo.lower() or info.get("private") is not False:
+        sys.exit(f"Expected a public repository matching {repo}.")
+    if info.get("fork") is False:
+        return full, full
+    parent = info.get("parent") or {}
+    upstream = parent.get("full_name", "")
+    owner, _, name = upstream.partition("/")
+    if (
+        info.get("fork") is not True
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", owner)
+        or not valid_repo(name)
+        or parent.get("private") is not False
+    ):
+        sys.exit(f"Could not verify a public parent for {repo}.")
+    return full, upstream
+
+
+def installed_projects():
+    # Only the host uses this read-only token to enumerate the installation.
+    jwt = jwt_token()
+    install = api(f"users/{OWNER}/installation", jwt)
+    if install["repository_selection"] != "selected":
+        sys.exit("Choose Only select repositories in the GitHub App installation.")
+    access = api(
+        f"app/installations/{install['id']}/access_tokens", jwt,
+        {"permissions": {"metadata": "read"}},
+    )["token"]
+    page = 1
+    while True:
+        result = api(f"installation/repositories?per_page=100&page={page}", access)
+        for item in result["repositories"]:
+            if not item["private"]:
+                yield validate(item["full_name"]).split("/")[1]
+        if page * 100 >= result["total_count"]:
+            return
+        page += 1
 
 
 def origin():
@@ -216,7 +260,7 @@ def origin():
     return validate(re.sub(r"\.git$", "", match[1])), urls[0]
 
 
-BOT_SERVICE = b"gh-agent-vllm-comment-bot"
+BOT_SERVICE = b"gh-agent-" + root.name.encode() + b"-comment-bot"
 BOT_CONFIG = root / "comment-bot.json"
 
 
@@ -280,7 +324,7 @@ def bot_command(cmd, args, upstream):
         verify_bot(token, login, upstream)
         if keychain(token, service, login.encode()) != token:
             sys.exit(
-                "A different token exists. Remove the old gh-agent-vllm-comment-bot item in Keychain Access before rotating."
+                f"A different token exists. Remove the old {BOT_SERVICE.decode()} item in Keychain Access before rotating."
             )
         BOT_CONFIG.write_text(json.dumps({"login": login}))
         print("Configured upstream comments as", login)
@@ -337,10 +381,9 @@ def command(args, name="oss-agent-dev"):
         )
         return
     if cmd in ("bot-setup", "bot-check", "comment"):
-        project = repo.split("/")[1] if repo else "vllm"
-        if project not in PROJECTS:
-            sys.exit("No upstream configured for that project.")
-        return bot_command(cmd, args, PROJECTS[project])
+        repo = repo or origin()[0]
+        _, upstream = discover(repo, token(repo))
+        return bot_command(cmd, args, upstream)
     if cmd == "keychain":
         return migrate()
     if cmd == "credential":

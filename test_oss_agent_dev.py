@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).parent
 
@@ -43,24 +44,117 @@ class Tests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.g["github"].read_config()
 
-    def test_custom_upstream(self):
-        self.data["upstreams"]["vllm"] = "another-org/vllm"
+    def mock_repos(self):
+        gh = self.g["github"]
+        gh.token = Mock(return_value="test")
+        parents = {
+            "vllm": "vllm-project/vllm",
+            "llm-d-router": "llm-d/llm-d-router",
+            "My_Fork.py": "example/another-name",
+        }
+
+        def get_repo(path, access):
+            self.assertEqual(access, "test")
+            repo = path.removeprefix("repos/")
+            parent = parents.get(repo.split("/")[1])
+            return dict(full_name=repo, private=False, fork=bool(parent),
+                        parent=dict(full_name=parent, private=False))
+
+        gh.api = Mock(side_effect=get_repo)
+
+    def test_discovery(self):
+        self.mock_repos()
+        self.data["upstreams"] = {"vllm": "wrong/repo"}
         self.config.write_text(json.dumps(self.data))
-        sys.modules.pop("github_auth")
-        module = runpy.run_path(str(ROOT / "oss-agent-dev"))
-        module["render_profiles"](self.home)
-        self.assertIn(
-            "/another-org/vllm/issues/", (self.home / "comment-vllm.yaml").read_text()
-        )
-        self.assertEqual(module["github"].BOT_LOGIN, "sample-commenter")
+        self.assertEqual(len(self.g["github"].read_config()), 3)
+        for project in ("My_Fork.py", "local-development-sandbox", "vllm"):
+            broker = self.g["Broker"](project)
+            self.g["render_profiles"](self.home, broker)
+            broker.token()
+        self.assertEqual(self.g["github"].token.call_count, 3)
+        slug = self.g["project_id"]("My_Fork.py")
+        self.assertRegex(slug, "^[a-z0-9-]+$")
+        self.assertNotEqual(slug, self.g["project_id"](slug))
+        fork = (self.home / f"fork-{slug}.yaml").read_text()
+        self.assertIn("/sample-dev/My_Fork.py.git/git-receive-pack", fork)
+        self.assertIn("/example/another-name.git/git-upload-pack", fork)
+        own = (self.home / "fork-local-development-sandbox.yaml").read_text()
+        self.assertEqual(own.count("git-upload-pack"), 1)
+        self.assertIn("/vllm-project/vllm/issues/", (self.home / "comment-vllm.yaml").read_text())
+
+    def test_doctor_installation(self):
+        gh = self.g["github"]
+        gh.jwt_token = Mock(return_value="jwt")
+        gh.api = Mock(side_effect=[
+            {"id": 1, "repository_selection": "selected"},
+            {"token": "metadata"},
+            {"total_count": 101, "repositories": [
+                {"full_name": "sample-dev/one", "private": False},
+                {"full_name": "sample-dev/private", "private": True}]},
+            {"total_count": 101, "repositories": [
+                {"full_name": "sample-dev/two", "private": False}]},
+        ])
+        launch = self.g["launch"] = Mock()
+        with patch.object(sys, "argv", ["oss-agent-dev", "doctor"]):
+            self.g["main"]()
+        self.assertEqual([c.args[1] for c in launch.call_args_list], ["one", "two"])
+        self.assertEqual(gh.api.call_args_list[1].args[2], {"permissions": {"metadata": "read"}})
+
+    def test_invalid_projects(self):
+        gh = self.g["github"]
+        gh.token = Mock(return_value="test")
+        for bad in ("..", "../bad", "bad/foo", "bad*", ""):
+            with self.assertRaises(SystemExit):
+                self.g["Broker"](bad)
+        gh.token.assert_not_called()
+        for bad in ({"private": True}, {"full_name": "other/repo"},
+                    {"parent": None}, {"parent": {"full_name": "org/*", "private": False}}):
+            gh.api = Mock(return_value={
+                "full_name": "sample-dev/repo", "fork": True, "private": False,
+                "parent": {"full_name": "org/repo", "private": False}, **bad,
+            })
+            with self.assertRaises(SystemExit):
+                self.g["Broker"]("repo")
+
+    def test_stop_without_app_access(self):
+        self.g.update(gateway=Mock(), call=Mock())
+        self.g["github"].token = Mock(side_effect=AssertionError)
+        self.g["launch"]("stop", "example", [])
+        self.g["call"].assert_called_once_with("sandbox", "stop", "oss-example")
+
+    def test_register_missing_profiles(self):
+        self.mock_repos()
+        broker = self.g["Broker"]("vllm")
+        installed = []
+        imported = []
+
+        def call(*args, **kwargs):
+            if "list" in args:
+                return json.dumps(installed)
+            if "import" in args:
+                for path in Path(args[-1]).glob("*.yaml"):
+                    paths = re.findall(r'path: "([^"]+)"', path.read_text())
+                    installed.append({"id": "oss-" + path.stem, "endpoints": [
+                        {"rules": [{"allow": {"path": route}} for route in paths]}
+                    ]})
+                    imported.append(path.name)
+
+        self.g["call"] = call
+        self.g["register_profiles"](broker)
+        self.g["register_profiles"](broker)
+        self.assertCountEqual(imported, ["fork-vllm.yaml", "comment-vllm.yaml"])
+        installed[0]["endpoints"] = []
+        with self.assertRaisesRegex(SystemExit, "routes differ"):
+            self.g["register_profiles"](broker)
 
     def test_routes(self):
-        self.g["render_profiles"](self.home)
+        self.mock_repos()
         for project, up in [
             ("vllm", "vllm-project/vllm"),
             ("llm-d-router", "llm-d/llm-d-router"),
         ]:
             b = self.g["Broker"](project)
+            self.g["render_profiles"](self.home, b)
             self.assertEqual(b.upstream, up)
             self.assertEqual(b.fork, "sample-dev/" + project)
             self.assertIn(
@@ -88,6 +182,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 gh.command(["-R", "other/llm-d-router", "check"])
             issue.assert_called_once()
+        self.mock_repos()
         with patch.object(gh, "bot_command") as bot:
             gh.command(["-R", repo, "bot-check"])
             bot.assert_called_once_with("bot-check", [], "llm-d/llm-d-router")
@@ -152,6 +247,7 @@ class Tests(unittest.TestCase):
             self.assertNotIn("OPENSHELL_GATEWAY_ENDPOINT", kwargs["env"])
 
     def test_launch(self):
+        self.mock_repos()
         events = []
 
         def call(*args, **kwargs):
@@ -165,15 +261,17 @@ class Tests(unittest.TestCase):
         self.g.update(
             call=call,
             gateway=lambda: None,
+            register_profiles=lambda projects: None,
             names=lambda *k: ["oss-dev-v1", "oss-vllm"],
             codex_login=lambda: ("sample-access", "abc", "{}"),
         )
         with (
-            patch.object(self.g["Broker"], "token", return_value="fork-secret"),
             patch.object(self.g["Broker"], "bot", return_value=b"comment-secret"),
             patch("subprocess.check_output", return_value="identity"),
         ):
-            self.g["launch"]("codex", "vllm", [])
+            self.g["launch"]("codex", "vllm", ["resume"])
+            self.assertEqual(events[-1][-2:], ("--no-daemon", "resume"))
+            self.assertIn("SQLITE_TMPDIR=/tmp", events[-1])
             self.g["launch"]("shell", "llm-d-router", [])
         self.assertIn(("sandbox", "start", "oss-vllm"), events)
         self.assertIn(
@@ -189,6 +287,24 @@ class Tests(unittest.TestCase):
         )
         for secret in ("fork-secret", "comment-secret", "sample-access"):
             self.assertNotIn(secret, str(events))
+
+    def test_claude_keychain(self):
+        with patch.object(subprocess, "run") as run:
+            result = run.return_value
+            result.returncode = 0
+            oauth = {"accessToken": "sk-ant-oat-test", "refreshToken": "private",
+                     "expiresAt": (time.time() + 3600) * 1000}
+            result.stdout = json.dumps({"claudeAiOauth": oauth}).encode()
+            self.assertEqual(self.g["claude_login"](), "sk-ant-oat-test")
+            oauth["expiresAt"] = 0
+            result.stdout = json.dumps({"claudeAiOauth": oauth}).encode()
+            with self.assertRaisesRegex(SystemExit, "expired"):
+                self.g["claude_login"]()
+            result.returncode = 44
+            self.assertIsNone(self.g["claude_login"]())
+            result.returncode = 1
+            with self.assertRaisesRegex(SystemExit, "Keychain"):
+                self.g["claude_login"]()
 
     def test_codex(self):
         payload = base64.urlsafe_b64encode(

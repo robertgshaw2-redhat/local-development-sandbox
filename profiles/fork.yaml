@@ -1,5 +1,5 @@
-id: oss-fork-llm-d-router
-display_name: OSS fork llm-d-router
+id: oss-fork-{{ID}}
+display_name: OSS fork {{PROJECT}}
 credentials:
   - name: api_token
     env_vars: [GH_TOKEN]

@@ -2,7 +2,9 @@
 import argparse
 import base64
 import getpass
+import hashlib
 import json
+import re
 import os
 import subprocess
 import sys
@@ -17,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import github_auth as github  # noqa: E402
 
-OWNER, PROJECTS = github.OWNER, github.PROJECTS
+OWNER = github.OWNER
 IMAGE = "localhost/oss-development:1"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
@@ -27,9 +29,9 @@ TEMPLATE = "oss-dev-v1"
 
 class Broker:
     def __init__(self, project):
-        self.upstream = PROJECTS[project]
-        self.fork = OWNER + "/" + project
+        self.fork = github.validate(OWNER + "/" + project)
         self.expiry = 0
+        self.fork, self.upstream = github.discover(self.fork, self.token())
 
     def token(self):
         if time.monotonic() >= self.expiry:
@@ -84,24 +86,66 @@ def names(*kind):
     return call(*kind, "list", "--names", capture=True).splitlines()
 
 
-def render_profiles(directory):
+def project_id(project):
+    # Keep existing names and encode names unsuitable for DNS labels.
+    if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,49}[a-z0-9])?", project) and not re.fullmatch(
+        r"repo-[a-f0-9]{24}", project
+    ):
+        return project
+    return "repo-" + hashlib.sha256(project.encode()).hexdigest()[:24]
+
+
+def render_profiles(directory, broker=None):
     for profile in (HERE / "profiles").glob("*.yaml"):
-        text = profile.read_text()
-        if profile.stem.startswith(("fork-", "comment-")):
-            project = profile.stem.split("-", 1)[1]
-            text = text.replace("{{FORK}}", OWNER + "/" + project)
-            text = text.replace("{{UPSTREAM}}", PROJECTS[project])
-        (directory / profile.name).write_text(text)
+        template = profile.read_text()
+        if profile.stem not in ("fork", "comment"):
+            if broker is None:
+                (directory / profile.name).write_text(template)
+            continue
+        if broker is not None:
+            project = broker.fork.split("/")[1]
+            slug = project_id(project)
+            text = template.replace("{{ID}}", slug).replace("{{PROJECT}}", project)
+            # Avoid duplicate read rules when both remotes point to one repo.
+            if profile.stem == "fork" and broker.fork.lower() == broker.upstream.lower():
+                text = "".join(
+                    line for line in text.splitlines(keepends=True)
+                    if "{{UPSTREAM}}" not in line
+                )
+            text = text.replace("{{FORK}}", broker.fork)
+            text = text.replace("{{UPSTREAM}}", broker.upstream)
+            (directory / f"{profile.stem}-{slug}.yaml").write_text(text)
+
+
+def register_profiles(broker=None):
+    listing = call("provider", "profile", "list", "-o", "json", capture=True)
+    installed = {item["id"]: item for item in json.loads(listing)}
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        render_profiles(directory, broker)
+        for profile in sorted(directory.glob("*.yaml")):
+            source = profile.read_text()
+            profile_id = "oss-" + profile.stem
+            if profile_id in installed:
+                if profile.stem.startswith(("fork-", "comment-")):
+                    paths = {
+                        rule["allow"]["path"]
+                        for endpoint in installed[profile_id]["endpoints"]
+                        for rule in endpoint.get("rules") or []
+                        if "path" in rule.get("allow", {})
+                    }
+                    if paths != set(re.findall(r'path: "([^"]+)"', source)):
+                        sys.exit(f"{profile_id} routes differ. Check the upstream and gateway profile.")
+                profile.unlink()
+                continue
+            call("provider", "profile", "lint", "-f", str(profile))
+        if any(directory.iterdir()):
+            call("provider", "profile", "import", "--from", temp)
 
 
 def build():
     subprocess.run([*POD, "build", "-t", IMAGE, str(HERE)], check=True)
-    with tempfile.TemporaryDirectory() as temp:
-        directory = Path(temp)
-        render_profiles(directory)
-        for profile in sorted(directory.glob("*.yaml")):
-            call("provider", "profile", "lint", "-f", str(profile))
-        call("provider", "profile", "import", "--from", temp)
+    register_profiles()
     if TEMPLATE not in names("sandbox", "template"):
         call("sandbox", "template", "create", TEMPLATE, "--image", IMAGE)
 
@@ -113,6 +157,27 @@ def provision(name, profile, key, value, existing):
         args = ["create", "--name", name, "--type", profile]
     call("provider", *args, "--credential", key, env={key: value}, capture=True)
     existing.add(name)
+
+
+def claude_login():
+    result = subprocess.run(
+        ["/usr/bin/security", "find-generic-password", "-s",
+         "Claude Code-credentials", "-w"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+    if result.returncode == 44:  # errSecItemNotFound
+        return None
+    if result.returncode:
+        sys.exit("Could not read Claude Code credentials. Check Keychain access.")
+    try:
+        oauth = json.loads(result.stdout)["claudeAiOauth"]
+        token = oauth["accessToken"]
+        expires = int(oauth["expiresAt"])
+        if isinstance(token, str) and token.startswith("sk-ant-oat") and expires > (time.time() + 60) * 1000:
+            return token
+    except (KeyError, TypeError, ValueError):
+        pass
+    sys.exit("Claude login expired or invalid. Run claude locally to renew it and relaunch.")
 
 
 def codex_login():
@@ -138,28 +203,39 @@ def codex_login():
 
 
 def launch(action, project, extra):
+    github.validate(OWNER + "/" + project)
+    if action == "stop":
+        gateway()
+        return call("sandbox", "stop", "oss-" + project_id(project))
     broker = Broker(project)
-    box = "oss-" + project
-    fork = "oss-fork-" + project
-    comment = "oss-comment-" + project
-    model = "oss-" + action + "-" + project
+    slug = project_id(broker.fork.split("/")[1])
+    box = "oss-" + slug
+    fork = "oss-fork-" + slug
+    comment = "oss-comment-" + slug
+    model = "oss-" + action + "-" + slug
     print(f"{box} | fork {broker.fork} | comments {broker.upstream}", flush=True)
     if action == "plan":
         return
     gateway()
-    if action == "stop":
-        return call("sandbox", "stop", box)
+    existing = set(names("provider"))
     if TEMPLATE not in names("sandbox", "template"):
         build()
-    existing = set(names("provider"))
+    register_profiles(broker)
     account = claims = last = ""
     providers = [fork, comment]
     if action == "codex":
+        # The sandbox image installs only the CLI binary. The background
+        # server requires the full Codex package, including on resume/fork.
+        if "--no-daemon" not in extra:
+            extra = ["--no-daemon", *extra]
         last, account, claims = codex_login()
         provision(model, "oss-codex", "CODEX_AUTH_ACCESS_TOKEN", last, existing)
         providers.append(model)
     elif action == "claude":
-        if model not in existing:
+        last = claude_login()
+        if last:
+            provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", last, existing)
+        elif model not in existing:
             if not sys.stdin.isatty():
                 sys.exit("Run interactively for the first Claude subscription login.")
             secret = getpass.getpass(
@@ -202,7 +278,7 @@ def launch(action, project, extra):
         ):
             call("sandbox", "start", box)
         attached = call("sandbox", "provider", "list", box, "-o", "json", capture=True)
-        for other in ("oss-claude-" + project, "oss-codex-" + project):
+        for other in ("oss-claude-" + slug, "oss-codex-" + slug):
             if other not in providers and json.dumps(other) in attached:
                 call("sandbox", "provider", "detach", box, other, "--wait")
         for provider in providers:
@@ -224,6 +300,11 @@ def launch(action, project, extra):
                 if new != app:
                     provision(fork, fork, "GH_TOKEN", new, existing)
                     app = new
+                if action == "claude" and last:
+                    new = claude_login()
+                    if new and new != last:
+                        provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", new, existing)
+                        last = new
                 if action == "codex":
                     new, who, _ = codex_login()
                     if who != account:
@@ -255,6 +336,8 @@ def launch(action, project, extra):
             "--tty",
             box,
             "--",
+            # SQLite needs a writable temporary directory for Codex migrations.
+            *(["/usr/bin/env", "SQLITE_TMPDIR=/tmp"] if action == "codex" else []),
             "/usr/local/bin/oss-start",
             action,
             broker.upstream,
@@ -294,14 +377,21 @@ def main():
             "stop",
         ],
     )
-    parser.add_argument("project", nargs="?", choices=list(PROJECTS))
+    parser.add_argument("project", nargs="?", help="Repository name under " + OWNER)
     parser.add_argument("extra", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.action == "build":
         gateway()
         return build()
+    if args.action == "doctor" and not args.project:
+        projects = list(github.installed_projects())
+        if not projects:
+            parser.error("No public repositories selected for the GitHub App.")
+        for project in projects:
+            launch("doctor", project, [])
+        return
     if not args.project:
-        parser.error("Choose vllm or llm-d-router.")
+        parser.error("Specify a repository name under " + OWNER)
     return launch(args.action, args.project, args.extra)
 
 

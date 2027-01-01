@@ -1,5 +1,5 @@
-id: oss-comment-vllm
-display_name: OSS comment vllm
+id: oss-comment-{{ID}}
+display_name: OSS comment {{PROJECT}}
 credentials:
   - name: api_token
     env_vars: [OSS_COMMENT_TOKEN]

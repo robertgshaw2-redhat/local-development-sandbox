@@ -16,13 +16,15 @@ make install
 **Agents never use your personal GitHub account.** They use two separate identities.
 
 - **GitHub App** — Has access only to selected forks. Each sandbox gets a token for its own fork.
-- **Comment bot** — A separate account with no upstream write or admin role. Its GitHub token has the [`public_repo` scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps). The [OpenShell policy](profiles/) limits its use to reading PRs and posting comments in the configured upstream repository. GitHub shares one comment endpoint between issues and PRs, so the helper checks that the target is a PR before posting.
+- **Comment bot** — A separate account with no upstream write or admin role. Its GitHub token has the [`public_repo` scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps). The [OpenShell policy](profiles/) limits its use to reading PRs and posting comments in the discovered upstream repository. GitHub shares one comment endpoint between issues and PRs, so the helper checks that the target is a PR before posting.
 
 [Configure both profiles](SETUP.md#github-architecture-and-profile-setup), then run `make doctor` to verify access.
 
+[Select a public repository in your GitHub App installation](SETUP.md#add-a-project) and use its name in place of `vllm` below. The launcher discovers the fork parent automatically. For an original repository, it uses the repository itself. Run `oss-agent-dev doctor PROJECT` to check one project.
+
 ## Launch Claude Code
 
-Run `claude setup-token` locally. Paste the token at the first prompt for each project.
+The launcher uses your local Claude Code login from macOS Keychain. If it expires, open `claude` locally to renew it and relaunch.
 
 ```sh
 oss-agent-dev claude vllm

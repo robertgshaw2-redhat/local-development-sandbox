@@ -52,21 +52,19 @@ make test
 make install
 ```
 
-`oss-agent-dev plan` shows the fork and upstream without contacting GitHub. The first launch or `oss-agent-dev doctor` builds the [image](Containerfile) and registers the OpenShell template. The image includes Go, Python, Node.js and build tools. CUDA and vLLM dependencies require separate setup. The [network policy](policy.yaml) and provider profiles may need additional routes for dependency downloads.
+`oss-agent-dev plan` queries GitHub for the repository and its parent without changing the gateway. The first launch or `oss-agent-dev doctor` builds the [image](Containerfile) and registers the OpenShell template. The image includes Go, Python, Node.js and build tools. CUDA and vLLM dependencies require separate setup. The [network policy](policy.yaml) and provider profiles may need additional routes for dependency downloads.
 
 ## GitHub architecture and profile setup
 
-Copy [github.example.json](github.example.json) once, then edit the local copy. Set `fork_owner` to your GitHub login and `commenter` to a separate machine account. Leave the upstreams as shown for the standard projects. The Keychain service identifies the signing key. Keep the existing service name if you already imported a key.
+Copy [github.example.json](github.example.json) once, then edit the local copy. Set `fork_owner` to your GitHub login and `commenter` to a separate machine account. Older configurations may omit or remove the ignored `upstreams` field. The Keychain service identifies the signing key. Keep the existing service name if you already imported a key.
 
 ```sh
 mkdir -p ~/.config/oss-agent-dev
 cp -n github.example.json ~/.config/oss-agent-dev/github.json
 vi ~/.config/oss-agent-dev/github.json
-oss-agent-dev plan vllm
-oss-agent-dev plan llm-d-router
 ```
 
-Keep secrets out of this file. The launcher renders GitHub routes from the local settings when it builds the template. If you change accounts later, run `oss-agent-dev build` and check the Git remotes inside existing workspaces before pushing.
+Keep secrets out of this file. The GitHub App installation determines which public repositories the launcher can use.
 
 The launcher uses Keychain to sign GitHub App requests and retrieve the commenter token. It configures separate providers for each project. The gateway holds the commenter token and short-lived fork token. Your personal GitHub login and the App signing key stay on your local machine.
 
@@ -75,10 +73,20 @@ The launcher uses Keychain to sign GitHub App requests and retrieve the commente
 | Push a branch to `origin` | Private GitHub App | The selected personal fork |
 | Read a PR and post a comment | Configured machine account | The project's upstream repository |
 
-| Project | Fork profile | Upstream comment profile |
-| --- | --- | --- |
-| vLLM | [YOUR_LOGIN/vllm](profiles/fork-vllm.yaml) | [vllm-project/vllm](profiles/comment-vllm.yaml) |
-| llm-d-router | [YOUR_LOGIN/llm-d-router](profiles/fork-llm-d-router.yaml) | [llm-d/llm-d-router](profiles/comment-llm-d-router.yaml) |
+### Add a project
+
+After setting up the App and comment account below, select the repository in the App installation. Use the repository name under `fork_owner` with its exact GitHub spelling. If the App already has access, skip the first command.
+
+```sh
+oss-agent-dev github -R YOUR_LOGIN/my-fork setup
+oss-agent-dev plan my-fork
+oss-agent-dev doctor my-fork
+oss-agent-dev codex my-fork
+```
+
+The launcher checks App access and reads GitHub’s immediate fork parent, even for renamed forks. It clones and targets comments at that parent. For a public repository you created, both remotes point to your repository. Pushes always use `origin`.
+
+The launcher generates [fork](profiles/fork.yaml) and [comment](profiles/comment.yaml) profiles on demand. Adding a project requires no config edit or image rebuild. If a saved gateway profile points elsewhere, the launcher stops so you can review the routes and persistent clone. Removing App access leaves existing sandbox data in place. You can still run `oss-agent-dev stop PROJECT` offline from GitHub.
 
 Run `oss-agent-dev github --help` for host commands. In a checkout with a personal fork as `origin`, use `oss-agent-dev github setup` to select repositories and `oss-agent-dev github check` to verify the fork token. Use `-R OWNER/REPO` before the subcommand to select a different fork.
 
@@ -86,12 +94,12 @@ Run `oss-agent-dev github --help` for host commands. In a checkout with a person
 
 [Register a private GitHub App](https://github.com/settings/apps/new) under the fork owner. Disable webhooks. Grant **read and write** for Contents and Pull requests, and **read-only** for Actions, Checks and Commit statuses. Keep automatic Metadata access. Leave other permissions disabled.
 
-Choose **Only select repositories** when installing the App and include both forks. The launcher requests a token scoped to one fork and refreshes it about every 50 minutes while attached.
+Choose **Only select repositories** when installing the App and include the intended repositories. The launcher requests a token scoped to one fork and refreshes it about every 50 minutes while attached.
 
-For a new App, download its private key. Replace the example ID, slug and filename below with your own. Both projects share this configuration directory. Skip this step if the key is already in Keychain.
+For a new App, download its private key. Replace the example ID, slug and filename below with your own. All projects share this directory. Existing installations using `~/.config/github-apps/vllm` continue to use that directory when the new one is absent. Skip this step if the key is already in Keychain.
 
 ```sh
-cfg="$HOME/.config/github-apps/vllm"
+cfg="$HOME/.config/github-apps/oss-agent-dev"
 mkdir -p -m 700 "$cfg"
 printf '%s\n' '{"id":123456,"slug":"your-app-slug"}' > "$cfg/app.json"
 mv "$HOME/Downloads/your-app.private-key.pem" "$cfg/private-key.pem"
@@ -103,15 +111,15 @@ The helper verifies signing before removing the PEM file. Check each installatio
 
 ### 2. Configure the upstream commenter
 
-Sign in to GitHub as the separate machine account specified by `commenter`. Keep it out of privileged roles on both upstream repositories. Create an [expiring classic personal access token](https://github.com/settings/tokens/new) with only `public_repo`. Enter it at the hidden prompt on your local machine.
+Sign in to GitHub as the separate machine account specified by `commenter`. Keep it out of privileged roles on all upstream repositories. Create an [expiring classic personal access token](https://github.com/settings/tokens/new) with only `public_repo`. Enter it at the hidden prompt on your local machine.
 
 ```sh
-oss-agent-dev github bot-setup
-oss-agent-dev github bot-check
+oss-agent-dev github -R YOUR_LOGIN/vllm bot-setup
+oss-agent-dev github -R YOUR_LOGIN/vllm bot-check
 make doctor
 ```
 
-The host’s `oss-agent-dev github bot-check` checks vLLM by default. Use `oss-agent-dev github -R YOUR_LOGIN/llm-d-router bot-check` for the router. `make doctor` verifies both GitHub identities for each project and syncs their credentials to the local gateway. It does not post comments.
+Host bot commands use the current checkout’s origin unless you specify `-R`. Use `oss-agent-dev doctor PROJECT` to verify both GitHub identities and sync credentials to the local gateway for one project. Running `make doctor` or `oss-agent-dev doctor` without a project uses a host-only metadata token to list the App’s selected repositories and checks every public one. It does not post comments.
 
 **Publication boundary:** The PAT itself has broader access than commenting. The sandbox helper checks the PR number before posting, but GitHub uses the same endpoint for issue and PR comments. The gateway route permits both. An attached sandbox can publish without another approval prompt. Stopping it does not revoke the credentials.
 
@@ -130,13 +138,13 @@ After committing, use `git push -u origin HEAD` to publish to the fork. Pushes t
 
 ## Launch Claude Code
 
-On your local machine, run `claude setup-token` with your Claude subscription. Then launch the project.
+Sign in to Claude Code on your Mac, then launch the project.
 
 ```sh
 oss-agent-dev claude vllm
 ```
 
-Paste the subscription token into the hidden prompt on the first launch **for each project**. The gateway retains the [Claude provider](profiles/claude.yaml) for subsequent launches. Keep the token out of shell arguments, chat and Git.
+The launcher reads `Claude Code-credentials` from macOS Keychain and syncs only the access token at launch and when it changes during a session. If it expires, open `claude` locally to renew it and relaunch. If the Keychain item is missing and the project has no provider, paste a token from `claude setup-token` into the hidden prompt. The gateway retains the [Claude provider](profiles/claude.yaml) for subsequent launches. Keep the token out of shell arguments, chat and Git.
 
 Use `oss-agent-dev claude llm-d-router` for the router. Exit Claude Code, then run `oss-agent-dev stop vllm` or `oss-agent-dev stop llm-d-router` to stop the sandbox and preserve the clone.
 
@@ -150,6 +158,8 @@ oss-agent-dev codex vllm
 ```
 
 Use `oss-agent-dev codex llm-d-router` for the router. The launcher reads `~/.codex/auth.json` and sends the access token to the [Codex provider](profiles/codex.yaml). The refresh token stays on your local machine. While attached, the launcher checks every minute for a newer local access token for the same account. If the login expires, sign in again locally and relaunch.
+
+The launcher passes `--no-daemon` because the image installs the standalone CLI binary without the background server package.
 
 Exit Codex, then run `oss-agent-dev stop vllm` or `oss-agent-dev stop llm-d-router`. The next launch reuses your workspace.
 
