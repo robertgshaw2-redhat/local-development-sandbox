@@ -12,7 +12,12 @@ import urllib.request
 from email.parser import Parser
 from pathlib import Path
 
-CONFIG = Path.home() / ".config/oss-agent-dev/github.json"
+root = Path.home() / ".config/lds"
+CONFIG = root / "github.json"
+key = root / "private-key.pem"
+meta = root / "app.json"
+# Keychain service names are independent of the config directory.
+BOT_SERVICE = b"gh-agent-oss-agent-dev-comment-bot"
 
 
 def valid_repo(name):
@@ -35,13 +40,6 @@ def read_config(path=CONFIG):
         raise SystemExit(f"Check {path} against install/github.example.json ({exc})") from None
 
 
-root = Path.home() / ".config/github-apps/oss-agent-dev"
-# Keep existing App and Keychain credentials usable after upgrading.
-legacy_root = root.with_name("vllm")
-if not root.exists() and legacy_root.exists():
-    root = legacy_root
-key = root / "private-key.pem"
-meta = root / "app.json"
 OWNER, BOT_LOGIN, APP_SERVICE = read_config()
 permissions = dict(
     contents="write",
@@ -50,7 +48,6 @@ permissions = dict(
     checks="read",
     statuses="read",
 )
-marker = root / "keychain-enabled"
 
 
 def keychain(save=None, service=APP_SERVICE.encode(), account=OWNER.encode()):
@@ -120,7 +117,6 @@ def migrate():
         )
         if signature != expected or key.read_bytes() != original:
             sys.exit("Verification failed. File retained.")
-    marker.touch(mode=0o600)
     if original is not None:
         key.unlink()
     print(
@@ -176,7 +172,7 @@ def encode(b):
 
 
 def jwt_token():
-    if not marker.exists() or not meta.exists():
+    if not meta.exists():
         sys.exit("Configure the App key in install/README.md and run make -C install doctor.")
     now = int(time.time())
     claims = dict(iat=now - 60, exp=now + 540, iss=json.loads(meta.read_text())["id"])
@@ -253,9 +249,6 @@ def installed_projects():
         if page * 100 >= result["total_count"]:
             return
         page += 1
-
-
-BOT_SERVICE = b"gh-agent-" + root.name.encode() + b"-comment-bot"
 
 
 def verify_bot(token, login, upstream):

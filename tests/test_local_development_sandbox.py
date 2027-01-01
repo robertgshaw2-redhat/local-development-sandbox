@@ -32,7 +32,7 @@ class Tests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        self.config = self.home / ".config/oss-agent-dev/github.json"
+        self.config = self.home / ".config/lds/github.json"
         self.config.parent.mkdir(parents=True)
         self.data = json.loads((ROOT / "install" / "github.example.json").read_text())
         self.data.update(fork_owner="sample-dev", commenter="sample-commenter")
@@ -218,14 +218,19 @@ class Tests(unittest.TestCase):
 
     def test_doctor_imports_key_once(self):
         gh = self.g["github"]
-        gh.root.mkdir(parents=True)
         gh.key.touch()
         self.g["launch"] = Mock()
-        with patch.object(sys, "argv", ["lds", "doctor", "repo"]), patch.object(gh, "migrate") as migrate:
+        with patch.object(sys, "argv", ["lds", "doctor", "repo"]), patch.object(gh, "migrate", side_effect=gh.key.unlink) as migrate:
             self.g["main"]()
-            gh.marker.touch()
             self.g["main"]()
             migrate.assert_called_once_with()
+
+    def test_existing_keychain_needs_only_json_files(self):
+        gh = self.g["github"]
+        (self.config.parent / "app.json").write_text('{"id":123456}')
+        with patch.object(gh, "keychain", return_value=b"pem"), patch.object(gh, "sign", return_value=b"signature"):
+            self.assertEqual(len(gh.jwt_token().split(".")), 3)
+        self.assertEqual(gh.BOT_SERVICE, b"gh-agent-oss-agent-dev-comment-bot")
 
     def test_app_jwt(self):
         gh = self.g["github"]

@@ -54,9 +54,9 @@ make -C install install-cli
 Copy the example and edit the two logins. Leave `app_keychain_service` unchanged and keep secrets out of the file.
 
 ```sh
-mkdir -p ~/.config/oss-agent-dev
-cp -n install/github.example.json ~/.config/oss-agent-dev/github.json
-vi ~/.config/oss-agent-dev/github.json
+mkdir -p -m 700 ~/.config/lds
+cp -n install/github.example.json ~/.config/lds/github.json
+vi ~/.config/lds/github.json
 ```
 
 | Field | GitHub account | Purpose |
@@ -69,11 +69,10 @@ vi ~/.config/oss-agent-dev/github.json
 1. As `fork_owner`, [register a private GitHub App](https://github.com/settings/apps/new). Disable webhooks.
 2. Grant **read and write** for Contents and Pull requests. Grant **read-only** for Actions, Checks and Commit statuses. Keep automatic Metadata access and leave everything else disabled.
 3. Choose **Install App** → your account → **Only select repositories**. Select the public repositories you want to use.
-4. Generate a private key. Replace `123456` with the App ID and use the downloaded filename below. Skip this block if the key is already in Keychain.
+4. Generate a private key. Replace `123456` with the App ID and use the downloaded filename below. If the key is already in Keychain, only create `app.json`.
 
 ```sh
-cfg="$HOME/.config/github-apps/oss-agent-dev"
-mkdir -p -m 700 "$cfg"
+cfg="$HOME/.config/lds"
 printf '%s\n' '{"id":123456}' > "$cfg/app.json"
 mv "$HOME/Downloads/your-app.private-key.pem" "$cfg/private-key.pem"
 chmod 600 "$cfg/private-key.pem"
