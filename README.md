@@ -34,9 +34,9 @@ lds stop "$REPO_NAME" --instance feature-a # after exiting Codex, keeps the clon
 ```text
 local-development-sandbox/
 ├── README.md                         Quick start and everyday commands
-├── Makefile                          Install, check access and run tests
 ├── local-development-sandbox         Mac launcher, also installed as lds
 ├── install/                          One-time setup for your Mac
+│   ├── Makefile                      Install, check access and run tests
 │   ├── README.md                     Mac setup and GitHub configuration
 │   ├── gateway.py                    Install the local OpenShell gateway
 │   └── launchagent.plist.template    Start the gateway at login
@@ -48,4 +48,4 @@ local-development-sandbox/
 
 ## Development
 
-Run `make test` from the repository root. After changing the sandbox image, run `lds build` before creating new sandboxes.
+Run `make -C install test` from the repository root. After changing the sandbox image, run `lds build` before creating new sandboxes.

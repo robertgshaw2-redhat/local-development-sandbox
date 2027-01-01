@@ -38,7 +38,7 @@ If the list is empty, run `podman machine init`. If the machine is stopped, run 
 Run this once to create local TLS certificates, register `dev-local` and start the gateway at login. If the gateway is already configured, the installer checks its status.
 
 ```sh
-make install-gateway
+make -C install install-gateway
 ```
 
 If startup fails, check `~/.local/state/dev-local/gateway.log`. The installer leaves existing certificates and LaunchAgents untouched.
@@ -46,7 +46,7 @@ If startup fails, check `~/.local/state/dev-local/gateway.log`. The installer le
 ## 3. Install lds
 
 ```sh
-make install-cli
+make -C install install-cli
 ```
 
 ## 4. Configure GitHub
@@ -88,7 +88,7 @@ Sign in as `commenter` and [create an expiring classic token](https://github.com
 Run this on your Mac. Paste the bot token at the hidden prompt.
 
 ```sh
-make doctor
+make -C install doctor
 ```
 
 The first run verifies signing before removing the staged PEM file, stores credentials in Keychain and builds the sandbox image. Look for **Verified both GitHub identities** for each selected public repository. This check posts no comments.

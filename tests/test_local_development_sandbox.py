@@ -19,7 +19,7 @@ class InstallTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             for _ in range(2):
                 subprocess.run(
-                    ["make", "-s", "install-cli", f"HOME={home}"], cwd=ROOT, check=True
+                    ["make", "-s", "-C", "install", "install-cli", f"HOME={home}"], cwd=ROOT, check=True
                 )
             for name in ("local-development-sandbox", "lds"):
                 link = Path(home) / ".local/bin" / name
