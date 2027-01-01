@@ -35,24 +35,13 @@ If the list is empty, run `podman machine init`. If the machine is stopped, run 
 
 ## 2. Start the gateway
 
-**Fresh installs only.** If `openshell -g dev-local status` already works, [skip to step 3](#3-install-lds). If an existing gateway is down, check `~/.local/state/dev-local/gateway.log`. Do not rerun the certificate setup.
-
-This installs a [LaunchAgent](openshell/gateway/launchagent.plist.template) that starts the gateway at login.
+Run this once to create local TLS certificates, register `dev-local` and start the gateway at login. If the gateway is already configured, the installer checks its status.
 
 ```sh
-state="$HOME/.local/state/dev-local"
-job="$HOME/Library/LaunchAgents/local.dev-local.openshell.plist"
-mkdir -p "$HOME/Library/LaunchAgents"
-mkdir -p -m 700 "$state"
-openshell-gateway generate-certs --output-dir "$state/tls"
-sed "s|@HOME@|$HOME|g" openshell/gateway/launchagent.plist.template > "$job"
-plutil -lint "$job"
-launchctl bootstrap "gui/$(id -u)" "$job"
-OPENSHELL_LOCAL_TLS_DIR="$state/tls" openshell gateway add https://127.0.0.1:8080 --local --name dev-local
-openshell -g dev-local status
+make install-gateway
 ```
 
-Confirm the status command succeeds before continuing.
+If startup fails, check `~/.local/state/dev-local/gateway.log`. The installer leaves existing certificates and LaunchAgents untouched.
 
 ## 3. Install lds
 
