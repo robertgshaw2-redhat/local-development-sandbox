@@ -313,6 +313,18 @@ class Tests(unittest.TestCase):
             self.assertNotIn("admin", kwargs["env"].values())
             self.assertNotIn("OPENSHELL_GATEWAY_ENDPOINT", kwargs["env"])
 
+    def test_build_registers_lds_template(self):
+        templates = ["oss-dev-v5"]
+        create = Mock()
+        self.g.update(names=lambda *args: templates, register_profiles=Mock(), call=create)
+        with patch("subprocess.run"):
+            self.g["build"]()
+            templates.append("lds-dev-v5")
+            self.g["build"]()
+        create.assert_called_once_with(
+            "sandbox", "template", "create", "lds-dev-v5", "--image", self.g["IMAGE"]
+        )
+
     def test_launch(self):
         self.mock_repos()
         events = []
@@ -329,7 +341,7 @@ class Tests(unittest.TestCase):
             call=call,
             gateway=lambda: None,
             register_profiles=lambda projects: None,
-            names=lambda *k: ["oss-dev-v5", "lds-vllm-main"],
+            names=lambda *k: ["lds-dev-v5", "lds-vllm-main"],
             codex_login=lambda: ("sample-access", "abc", "{}"),
         )
         with (
@@ -347,6 +359,7 @@ class Tests(unittest.TestCase):
             self.g["launch"]("codex", "vllm", [], "feature-a")
             box = self.g["sandbox_name"]("vllm", "feature-a")
             self.assertEqual(events[-2][:4], ("sandbox", "create", "--name", box))
+            self.assertEqual(events[-2][4:6], ("--template", "lds-dev-v5"))
             self.assertEqual(events[-1][:4], ("sandbox", "exec", "--tty", box))
             self.g["launch"]("shell", "llm-d-router", [], "main")
         self.assertIn(("sandbox", "start", "lds-vllm-main"), events)

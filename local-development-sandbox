@@ -26,7 +26,7 @@ IMAGE = f"localhost/oss-development:{VERSION}"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
 CLI = str(Path.home() / ".local/bin/openshell")
-TEMPLATE = f"oss-dev-v{VERSION}"
+TEMPLATE = f"lds-dev-v{VERSION}"
 
 
 class Broker:
