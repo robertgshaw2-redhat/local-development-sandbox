@@ -20,11 +20,13 @@ sys.path.insert(0, str(HERE))
 import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
-IMAGE = "localhost/oss-development:1"
+VERSION = "2"
+IMAGE = f"localhost/oss-development:{VERSION}"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
 CLI = str(Path.home() / ".local/bin/openshell")
-TEMPLATE = "oss-dev-v1"
+TEMPLATE = f"oss-dev-v{VERSION}"
+BOX_PREFIX = f"oss-v{VERSION}-"
 
 
 class Broker:
@@ -206,10 +208,10 @@ def launch(action, project, extra):
     github.validate(OWNER + "/" + project)
     if action == "stop":
         gateway()
-        return call("sandbox", "stop", "oss-" + project_id(project))
+        return call("sandbox", "stop", BOX_PREFIX + project_id(project))
     broker = Broker(project)
     slug = project_id(broker.fork.split("/")[1])
-    box = "oss-" + slug
+    box = BOX_PREFIX + slug
     fork = "oss-fork-" + slug
     comment = "oss-comment-" + slug
     model = "oss-" + action + "-" + slug

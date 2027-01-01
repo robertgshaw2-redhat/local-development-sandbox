@@ -136,6 +136,12 @@ git switch -c my-change
 
 After committing, use `git push -u origin HEAD` to publish to the fork. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `oss-agent-dev github comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
 
+## Upgrading from the first sandbox image
+
+Version 2 installs the Codex Code Mode host alongside the CLI. The first launch creates a new workspace named `oss-v2-PROJECT` with a fresh clone. Claude and Codex share that clone. Existing `oss-PROJECT` sandboxes retain their files and history. Unpushed commits and local edits stay in the old workspace.
+
+To inspect an old workspace, run `openshell -g dev-local sandbox connect oss-PROJECT` and check `git -C /sandbox/src status`. Save any work you need before retiring that sandbox. To stop it without deleting it, run `openshell -g dev-local sandbox stop oss-PROJECT`.
+
 ## Launch Claude Code
 
 Sign in to Claude Code on your Mac, then launch the project.
