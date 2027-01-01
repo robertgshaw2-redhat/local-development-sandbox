@@ -15,6 +15,8 @@ lds codex vllm --instance main
 lds claude vllm --instance main
 ```
 
+Ask your agent to commit, push, and open a pull request against the [selected repository](SETUP.md#troubleshoot-pull-request-creation).
+
 ## Manage instances
 
 Reuse an instance name to resume work. Run **one agent per instance**. For parallel work, use different instance names and branches. Each instance starts with a fresh clone but shares the project's GitHub credentials and push destination.
@@ -26,20 +28,6 @@ lds stop vllm --instance feature-a # after exiting Codex, keeps the clone
 ```
 
 `codex`, `claude`, `shell`, `plan` and `stop` require `--instance NAME`. Use 1–32 lowercase letters or digits, with hyphens allowed inside.
-
-## Open a pull request
-
-Inside the sandbox, push your feature branch and open a PR against the GitHub App's selected repository. If you selected a fork, the PR stays in that fork. Adjust the base branch as needed.
-
-```sh
-lds github push
-gh api --method POST "repos/$GH_REPO/pulls" \
-  -f head="$(git branch --show-current)" -f base=main \
-  -f title="Describe the change" -f body="Summary and test results" \
-  --jq .html_url
-```
-
-The GitHub App profile allows this REST request. It blocks `gh pr create`, PR edits and merges. If you updated the launcher to enable PR creation, exit and relaunch the instance to load the new profile.
 
 ## Development
 

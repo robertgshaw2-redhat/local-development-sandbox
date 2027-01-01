@@ -136,6 +136,22 @@ git switch -c my-change
 
 After committing, use `git push -u origin HEAD` to publish to the fork. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `local-development-sandbox github comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
 
+### Troubleshoot pull request creation
+
+If the agent tries `gh pr create` and gets a GraphQL error, ask it to use the REST API instead.
+
+Inside the sandbox, push your feature branch and open a PR against the GitHub App's selected repository. If you selected a fork, the PR stays in that fork. Adjust the base branch as needed.
+
+```sh
+lds github push
+gh api --method POST "repos/$GH_REPO/pulls" \
+  -f head="$(git branch --show-current)" -f base=main \
+  -f title="Describe the change" -f body="Summary and test results" \
+  --jq .html_url
+```
+
+The GitHub App profile allows this REST request. It blocks `gh pr create`, PR edits and merges. If you updated the launcher to enable PR creation, exit and relaunch the instance to load the new profile.
+
 ## Upgrading from the first sandbox image
 
 Version 4 installs the complete Codex npm package, including the Code Mode host and bundled resources. The first launch with `--instance main` creates a workspace named `oss-v4-PROJECT` with a fresh clone. Claude and Codex share that clone. Existing `oss-PROJECT` sandboxes retain their files and history. Unpushed commits and local edits stay in the old workspace.
