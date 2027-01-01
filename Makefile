@@ -1,12 +1,10 @@
 .PHONY: test install doctor
 test:
-	python3 test_oss.py
+	python3 test_oss_agent_dev.py
 	bash -n start.sh
-	bash -n prepare-auth.sh
 install:
 	mkdir -p "$(HOME)/.local/bin"
-	ln -s "$(CURDIR)/oss" "$(HOME)/.local/bin/oss"
-	ln -s "$(CURDIR)/bin/gh-agent" "$(HOME)/.local/bin/gh-agent"
+	@test "$$(readlink "$(HOME)/.local/bin/oss-agent-dev")" = "$(CURDIR)/oss-agent-dev" || ln -s "$(CURDIR)/oss-agent-dev" "$(HOME)/.local/bin/oss-agent-dev"
 doctor:
-	./oss doctor vllm
-	./oss doctor llm-d-router
+	./oss-agent-dev doctor vllm
+	./oss-agent-dev doctor llm-d-router

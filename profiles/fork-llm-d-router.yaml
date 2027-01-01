@@ -16,9 +16,9 @@ endpoints:
     protocol: rest
     enforcement: enforce
     rules:
-      - allow: { method: GET, path: "/repos/robertgshaw2-redhat/llm-d-router" }
-      - allow: { method: GET, path: "/repos/robertgshaw2-redhat/llm-d-router/**" }
-      - allow: { method: GET, path: "/repos/llm-d/llm-d-router/**" }
+      - allow: { method: GET, path: "/repos/{{FORK}}" }
+      - allow: { method: GET, path: "/repos/{{FORK}}/**" }
+      - allow: { method: GET, path: "/repos/{{UPSTREAM}}/**" }
   - host: api.github.com
     port: 443
     path: /graphql
@@ -31,8 +31,8 @@ endpoints:
     protocol: rest
     enforcement: enforce
     rules:
-      - allow: { method: GET, path: "/llm-d/llm-d-router.git/**" }
-      - allow: { method: POST, path: "/llm-d/llm-d-router.git/git-upload-pack" }
-      - allow: { method: GET, path: "/robertgshaw2-redhat/llm-d-router.git/**" }
-      - allow: { method: POST, path: "/robertgshaw2-redhat/llm-d-router.git/git-upload-pack" }
-      - allow: { method: POST, path: "/robertgshaw2-redhat/llm-d-router.git/git-receive-pack" }
+      - allow: { method: GET, path: "/{{UPSTREAM}}.git/**" }
+      - allow: { method: POST, path: "/{{UPSTREAM}}.git/git-upload-pack" }
+      - allow: { method: GET, path: "/{{FORK}}.git/**" }
+      - allow: { method: POST, path: "/{{FORK}}.git/git-upload-pack" }
+      - allow: { method: POST, path: "/{{FORK}}.git/git-receive-pack" }

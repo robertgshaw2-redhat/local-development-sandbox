@@ -19,7 +19,7 @@ agent=$1
 export CODEX_ACCOUNT_ID="$6" CODEX_AUTH_CLAIMS="$7"
 shift 7
 case "$agent" in
-  codex) source /usr/local/lib/prepare-auth.sh; exec codex "$@" ;;
+  codex) python3 -I /usr/local/lib/prepare_auth.py; exec codex "$@" ;;
   claude) : "${CLAUDE_CODE_OAUTH_TOKEN:?Missing Claude provider}"; exec claude "$@" ;;
   shell) exec bash -i ;;
 esac
