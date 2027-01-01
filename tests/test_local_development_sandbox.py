@@ -325,7 +325,7 @@ class Tests(unittest.TestCase):
             templates.append(template)
             self.g["build"]()
         create.assert_called_once_with(
-            "sandbox", "template", "create", template, "--image", f"localhost/oss-development:v{version}"
+            "sandbox", "template", "create", template, "--image", f"lds-dev:v{version}"
         )
 
     def test_launch(self):

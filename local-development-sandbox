@@ -22,7 +22,7 @@ import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
 VERSION = "0.1.0"
-IMAGE = f"localhost/oss-development:v{VERSION}"
+IMAGE = f"lds-dev:v{VERSION}"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
 CLI = str(Path.home() / ".local/bin/openshell")
