@@ -218,43 +218,25 @@ def sandbox_name(project, instance):
     return name
 
 
-def legacy_sandbox_name(project, instance):
-    if instance == "main":
-        return "oss-v4-" + project_id(project)
-    # Separate namespace from legacy names. Encode the boundary between labels.
-    slug = project_id(project.lower())
-    name = f"oss-v4i-{len(slug)}-{slug}-{instance}"
-    if len(name) > 63:
-        return "oss-v4i-h-" + hashlib.sha256(name.encode()).hexdigest()[:32]
-    return name
-
-
-def resolve_sandbox(project, instance, existing):
-    name = sandbox_name(project, instance)
-    legacy = legacy_sandbox_name(project, instance)
-    return legacy if name not in existing and legacy in existing else name
-
-
 def launch(action, project, extra, instance):
     github.validate(OWNER + "/" + project)
     if action == "stop":
         gateway()
-        return call("sandbox", "stop", resolve_sandbox(project, instance, names("sandbox")))
+        return call("sandbox", "stop", sandbox_name(project, instance))
     broker = Broker(project)
     repo = broker.fork.split("/")[1]
     slug = project_id(repo)
+    box = sandbox_name(repo, instance) if instance else None
     fork = "oss-prfork-" + slug
     comment = "oss-comment-" + slug
     model = "oss-" + action + "-" + slug
+    print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
+    if action == "plan":
+        return
     gateway()
     # Serialize first-time template, profile and provider creation across terminals.
     with (Path.home() / ".lds-setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        boxes = set(names("sandbox")) if instance else set()
-        box = resolve_sandbox(repo, instance, boxes) if instance else None
-        print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
-        if action == "plan":
-            return
         existing = set(names("provider"))
         if TEMPLATE not in names("sandbox", "template"):
             build()
@@ -293,7 +275,7 @@ def launch(action, project, extra, instance):
         if action == "doctor":
             print("Verified both GitHub identities and synchronized gateway providers.")
             return
-        if box not in boxes:
+        if box not in names("sandbox"):
             flags = [item for provider in providers for item in ("--provider", provider)]
             call(
                 "sandbox",

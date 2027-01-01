@@ -52,7 +52,7 @@ make test
 make install-cli
 ```
 
-`local-development-sandbox plan PROJECT --instance main` checks GitHub and the local gateway to show the sandbox name without creating it. The first launch or `local-development-sandbox doctor` builds the [image](sandbox/Containerfile) and registers the OpenShell template. The image includes Go, Python, Node.js and build tools. CUDA and vLLM dependencies require separate setup. The [network policy](openshell/policy.yaml) and provider profiles may need additional routes for dependency downloads.
+`local-development-sandbox plan PROJECT --instance main` queries GitHub and shows the sandbox name without contacting the gateway. The first launch or `local-development-sandbox doctor` builds the [image](sandbox/Containerfile) and registers the OpenShell template. The image includes Go, Python, Node.js and build tools. CUDA and vLLM dependencies require separate setup. The [network policy](openshell/policy.yaml) and provider profiles may need additional routes for dependency downloads.
 
 ## GitHub architecture and profile setup
 
@@ -141,14 +141,6 @@ After committing, use `git push -u origin HEAD` to publish to the fork. Pushes t
 ## Sandbox names
 
 New sandboxes use `lds-<repo>-<instance>`, for example `lds-vllm-main`. A hyphenated instance uses a double separator, as in `lds-vllm--feature-a`. Long names and names containing double hyphens may use a hash.
-
-The launcher reuses existing `oss-v4-` and `oss-v4i-` workspaces in place. If both names exist, the `lds-` workspace takes priority. Run `lds plan "$REPO_NAME" --instance main` to check which one will open.
-
-## Upgrading from the first sandbox image
-
-The first launch after upgrading from the original image creates a fresh clone. Existing `oss-PROJECT` sandboxes retain their files and history. Unpushed commits and local edits stay in the old workspace.
-
-To inspect an old workspace, run `openshell -g dev-local sandbox connect oss-PROJECT` and check `git -C /sandbox/src status`. Save any work you need before retiring that sandbox. To stop it without deleting it, run `openshell -g dev-local sandbox stop oss-PROJECT`.
 
 ## Launch Claude Code
 
