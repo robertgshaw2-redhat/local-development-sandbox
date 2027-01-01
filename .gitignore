@@ -1,0 +1,13 @@
+.env*
+*.pem
+*.key
+*.crt
+*.db*
+*.log
+*.plist
+auth.json
+*.token
+__pycache__/
+.ruff_cache/
+.local/
+.DS_Store

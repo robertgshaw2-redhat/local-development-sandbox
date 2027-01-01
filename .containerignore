@@ -1,0 +1,5 @@
+*
+!Containerfile
+!client.py
+!start.sh
+!prepare-auth.sh

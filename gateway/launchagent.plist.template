@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>CONTAINERS_MACHINE_PROVIDER</key>
+		<string>applehv</string>
+		<key>OPENSHELL_DB_URL</key>
+		<string>sqlite:@HOME@/.local/state/dev-local/gateway.db</string>
+		<key>OPENSHELL_LOCAL_TLS_DIR</key>
+		<string>@HOME@/.local/state/dev-local/tls</string>
+		<key>OPENSHELL_PODMAN_SOCKET</key>
+		<string>/var/run/docker.sock</string>
+		<key>PATH</key>
+		<string>@HOME@/.local/bin:/opt/podman/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>Label</key>
+	<string>local.dev-local.openshell</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@HOME@/.local/bin/openshell-gateway</string>
+		<string>--name</string>
+		<string>dev-local</string>
+		<string>--port</string>
+		<string>8080</string>
+		<string>--compute-driver</string>
+		<string>podman</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>@HOME@/.local/state/dev-local/gateway.log</string>
+	<key>StandardOutPath</key>
+	<string>@HOME@/.local/state/dev-local/gateway.log</string>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>WorkingDirectory</key>
+	<string>@HOME@/.local/state/dev-local</string>
+</dict>
+</plist>

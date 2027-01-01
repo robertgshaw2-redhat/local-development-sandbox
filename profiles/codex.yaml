@@ -1,0 +1,50 @@
+id: oss-codex
+display_name: OSS Codex local login
+credentials:
+  - name: access_token
+    env_vars: [CODEX_AUTH_ACCESS_TOKEN]
+    required: true
+    stable_placeholder: true
+    auth_style: bearer
+    header_name: authorization
+discovery:
+  credentials: [access_token]
+endpoints:
+  - host: api.openai.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+  - host: auth.openai.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+  - host: chatgpt.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+  - host: chatgpt.com
+    port: 443
+    path: /backend-api/codex/responses
+    protocol: websocket
+    enforcement: enforce
+    rules:
+      - allow:
+          method: GET
+          path: /backend-api/codex/responses
+      - allow:
+          method: WEBSOCKET_TEXT
+          path: /backend-api/codex/responses
+  - host: ab.chatgpt.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+  - host: files.openai.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+binaries: [/usr/bin/codex, /usr/local/bin/codex, /usr/lib/node_modules/@openai/**]

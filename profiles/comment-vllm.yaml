@@ -1,0 +1,20 @@
+id: oss-comment-vllm
+display_name: OSS comment vllm
+credentials:
+  - name: api_token
+    env_vars: [OSS_COMMENT_TOKEN]
+    required: true
+    stable_placeholder: true
+    auth_style: bearer
+    header_name: authorization
+discovery:
+  credentials: [api_token]
+binaries: [/usr/bin/curl]
+endpoints:
+  - host: api.github.com
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow: { method: GET, path: "/repos/vllm-project/vllm/pulls/*" }
+      - allow: { method: POST, path: "/repos/vllm-project/vllm/issues/*/comments" }
