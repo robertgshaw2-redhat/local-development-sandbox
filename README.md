@@ -8,23 +8,25 @@ Run Claude Code or Codex on your Mac in a persistent OpenShell sandbox. Each nam
 2. [Configure the GitHub App and comment bot](SETUP.md#github-architecture-and-profile-setup). Run `make doctor` to verify access.
 3. Sign in locally to [Codex](SETUP.md#launch-codex) or [Claude Code](SETUP.md#launch-claude-code).
 
-Replace `vllm` with your repository name and run either command on your Mac.
+Set `REPO_NAME` in each terminal on your Mac, then launch either agent.
 
 ```sh
-lds codex vllm --instance main
-lds claude vllm --instance main
+export REPO_NAME=vllm
+
+lds codex "$REPO_NAME" --instance main
+lds claude "$REPO_NAME" --instance main
 ```
 
-Ask your agent to commit, push, and open a pull request against the [selected repository](SETUP.md#troubleshoot-pull-request-creation).
+Ask your agent to commit, push, and open a pull request against the [selected repository](SETUP.md#add-a-project).
 
 ## Manage instances
 
 Reuse an instance name to resume work. Run **one agent per instance**. For parallel work, use different instance names and branches. Each instance starts with a fresh clone but shares the project's GitHub credentials and push destination.
 
 ```sh
-lds codex vllm --instance feature-a
-lds claude vllm --instance review  # in another terminal
-lds stop vllm --instance feature-a # after exiting Codex, keeps the clone
+lds codex "$REPO_NAME" --instance feature-a
+lds claude "$REPO_NAME" --instance review  # in another terminal
+lds stop "$REPO_NAME" --instance feature-a # after exiting Codex, keeps the clone
 ```
 
 `codex`, `claude`, `shell`, `plan` and `stop` require `--instance NAME`. Use 1–32 lowercase letters or digits, with hyphens allowed inside.

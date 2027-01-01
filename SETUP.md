@@ -75,13 +75,15 @@ The launcher uses Keychain to sign GitHub App requests and retrieve the commente
 
 ### Add a project
 
-After setting up the App and comment account below, select the repository in the App installation. Use the repository name under `fork_owner` with its exact GitHub spelling. If the App already has access, skip the first command.
+After setting up the App and comment account below, select the repository in the App installation. Use the repository name under `fork_owner` with its exact GitHub spelling. Set `REPO_NAME` in each terminal. If the App already has access, skip the `github` setup command.
 
 ```sh
-local-development-sandbox github -R YOUR_LOGIN/my-fork setup
-local-development-sandbox plan my-fork --instance main
-local-development-sandbox doctor my-fork
-local-development-sandbox codex my-fork --instance main
+export REPO_NAME=vllm
+
+local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" setup
+local-development-sandbox plan "$REPO_NAME" --instance main
+local-development-sandbox doctor "$REPO_NAME"
+local-development-sandbox codex "$REPO_NAME" --instance main
 ```
 
 The launcher checks App access and reads GitHub’s immediate fork parent, even for renamed forks. It clones and targets comments at that parent. For a public repository you created, both remotes point to your repository. Pushes always use `origin`.
@@ -107,15 +109,15 @@ chmod 600 "$cfg/private-key.pem"
 local-development-sandbox github keychain
 ```
 
-The helper verifies signing before removing the PEM file. Check each installation with `local-development-sandbox github -R YOUR_LOGIN/vllm check` and `local-development-sandbox github -R YOUR_LOGIN/llm-d-router check`. Replace `check` with `setup` to open GitHub's installation settings.
+The helper verifies signing before removing the PEM file. Check each installation with `local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" check`. Replace `check` with `setup` to open GitHub's installation settings.
 
 ### 2. Configure the upstream commenter
 
 Sign in to GitHub as the separate machine account specified by `commenter`. Keep it out of privileged roles on all upstream repositories. Create an [expiring classic personal access token](https://github.com/settings/tokens/new) with only `public_repo`. Enter it at the hidden prompt on your local machine.
 
 ```sh
-local-development-sandbox github -R YOUR_LOGIN/vllm bot-setup
-local-development-sandbox github -R YOUR_LOGIN/vllm bot-check
+local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" bot-setup
+local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" bot-check
 make doctor
 ```
 
@@ -127,7 +129,7 @@ Host bot commands use the current checkout’s origin unless you specify `-R`. U
 
 If you installed an earlier image, run `local-development-sandbox build` before creating new sandboxes. Existing containers keep the `oss-agent-dev` command until recreated.
 
-Run `local-development-sandbox shell vllm --instance main` on your local machine to enter the workspace without a model provider. Inside the shell, inspect the remotes and start a branch.
+Run `local-development-sandbox shell "$REPO_NAME" --instance main` on your local machine to enter the workspace without a model provider. Inside the shell, inspect the remotes and start a branch.
 
 ```sh
 git remote -v
@@ -135,22 +137,6 @@ git switch -c my-change
 ```
 
 After committing, use `git push -u origin HEAD` to publish to the fork. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `local-development-sandbox github comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
-
-### Troubleshoot pull request creation
-
-If the agent tries `gh pr create` and gets a GraphQL error, ask it to use the REST API instead.
-
-Inside the sandbox, push your feature branch and open a PR against the GitHub App's selected repository. If you selected a fork, the PR stays in that fork. Adjust the base branch as needed.
-
-```sh
-lds github push
-gh api --method POST "repos/$GH_REPO/pulls" \
-  -f head="$(git branch --show-current)" -f base=main \
-  -f title="Describe the change" -f body="Summary and test results" \
-  --jq .html_url
-```
-
-The GitHub App profile allows this REST request. It blocks `gh pr create`, PR edits and merges. If you updated the launcher to enable PR creation, exit and relaunch the instance to load the new profile.
 
 ## Upgrading from the first sandbox image
 
@@ -163,12 +149,12 @@ To inspect an old workspace, run `openshell -g dev-local sandbox connect oss-PRO
 Sign in to Claude Code on your Mac, then launch the project.
 
 ```sh
-local-development-sandbox claude vllm --instance main
+local-development-sandbox claude "$REPO_NAME" --instance main
 ```
 
 The launcher reads `Claude Code-credentials` from macOS Keychain and syncs only the access token at launch and when it changes during a session. If it expires, open `claude` locally to renew it and relaunch. If the Keychain item is missing and the project has no provider, paste a token from `claude setup-token` into the hidden prompt. The gateway retains the [Claude provider](openshell/profiles/claude.yaml) for subsequent launches. Keep the token out of shell arguments, chat and Git.
 
-Use `local-development-sandbox claude llm-d-router --instance main` for the router. Exit Claude Code, then run `local-development-sandbox stop vllm --instance main` or `local-development-sandbox stop llm-d-router --instance main` to stop the sandbox and preserve the clone.
+Exit Claude Code, then run `local-development-sandbox stop "$REPO_NAME" --instance main` to stop the sandbox and preserve the clone.
 
 ## Launch Codex
 
@@ -176,16 +162,16 @@ Sign in with ChatGPT using the Codex CLI **on your local machine**. If `codex lo
 
 ```sh
 codex login
-local-development-sandbox codex vllm --instance main
+local-development-sandbox codex "$REPO_NAME" --instance main
 ```
 
-Use `local-development-sandbox codex llm-d-router --instance main` for the router. The launcher reads `~/.codex/auth.json` and sends the access token to the [Codex provider](openshell/profiles/codex.yaml). The refresh token stays on your local machine. While attached, the launcher checks every minute for a newer local access token for the same account. If the login expires, sign in again locally and relaunch.
+The launcher reads `~/.codex/auth.json` and sends the access token to the [Codex provider](openshell/profiles/codex.yaml). The refresh token stays on your local machine. While attached, the launcher checks every minute for a newer local access token for the same account. If the login expires, sign in again locally and relaunch.
 
 The launcher defaults to `--approve-for-me`. Codex starts with workspace-write permissions. OpenShell blocks nested Bubblewrap namespaces, so a command may fail initially and require an automatically reviewed retry. A reviewer can deny that retry. OpenShell policy still applies. Explicit CLI sandbox or approval flags override the default.
 
 The launcher uses `--no-daemon` to keep model requests on the installed executable. The daemon runs a copy under the writable Codex home, outside the [provider’s binary allowlist](openshell/profiles/codex.yaml). SQLite uses `/tmp` for temporary files during database migrations.
 
-Exit Codex, then run `local-development-sandbox stop vllm --instance main` or `local-development-sandbox stop llm-d-router --instance main`. The next launch reuses your workspace.
+Exit Codex, then run `local-development-sandbox stop "$REPO_NAME" --instance main`. The next launch reuses your workspace.
 
 ---
 
