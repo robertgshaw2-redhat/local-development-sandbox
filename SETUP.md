@@ -136,6 +136,12 @@ git switch -c my-change
 
 After committing, use `git push -u origin HEAD` to publish to the fork. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `oss-agent-dev github comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
 
+## Upgrading from the first sandbox image
+
+Version 4 installs the complete Codex npm package, including the Code Mode host and bundled resources. The first launch creates a new workspace named `oss-v4-PROJECT` with a fresh clone. Claude and Codex share that clone. Existing `oss-PROJECT` sandboxes retain their files and history. Unpushed commits and local edits stay in the old workspace.
+
+To inspect an old workspace, run `openshell -g dev-local sandbox connect oss-PROJECT` and check `git -C /sandbox/src status`. Save any work you need before retiring that sandbox. To stop it without deleting it, run `openshell -g dev-local sandbox stop oss-PROJECT`.
+
 ## Launch Claude Code
 
 Sign in to Claude Code on your Mac, then launch the project.
@@ -159,7 +165,9 @@ oss-agent-dev codex vllm
 
 Use `oss-agent-dev codex llm-d-router` for the router. The launcher reads `~/.codex/auth.json` and sends the access token to the [Codex provider](profiles/codex.yaml). The refresh token stays on your local machine. While attached, the launcher checks every minute for a newer local access token for the same account. If the login expires, sign in again locally and relaunch.
 
-The launcher passes `--no-daemon` because the image installs the standalone CLI binary without the background server package.
+The launcher defaults to `--approve-for-me`. Codex starts with workspace-write permissions. OpenShell blocks nested Bubblewrap namespaces, so a command may fail initially and require an automatically reviewed retry. A reviewer can deny that retry. OpenShell policy still applies. Explicit CLI sandbox or approval flags override the default.
+
+The launcher uses `--no-daemon` to keep model requests on the installed executable. The daemon runs a copy under the writable Codex home, outside the [provider’s binary allowlist](profiles/codex.yaml). SQLite uses `/tmp` for temporary files during database migrations.
 
 Exit Codex, then run `oss-agent-dev stop vllm` or `oss-agent-dev stop llm-d-router`. The next launch reuses your workspace.
 

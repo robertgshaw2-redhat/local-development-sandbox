@@ -120,7 +120,7 @@ class Tests(unittest.TestCase):
         self.g.update(gateway=Mock(), call=Mock())
         self.g["github"].token = Mock(side_effect=AssertionError)
         self.g["launch"]("stop", "example", [])
-        self.g["call"].assert_called_once_with("sandbox", "stop", "oss-example")
+        self.g["call"].assert_called_once_with("sandbox", "stop", "oss-v4-example")
 
     def test_register_missing_profiles(self):
         self.mock_repos()
@@ -262,7 +262,7 @@ class Tests(unittest.TestCase):
             call=call,
             gateway=lambda: None,
             register_profiles=lambda projects: None,
-            names=lambda *k: ["oss-dev-v1", "oss-vllm"],
+            names=lambda *k: ["oss-dev-v4", "oss-v4-vllm"],
             codex_login=lambda: ("sample-access", "abc", "{}"),
         )
         with (
@@ -270,20 +270,22 @@ class Tests(unittest.TestCase):
             patch("subprocess.check_output", return_value="identity"),
         ):
             self.g["launch"]("codex", "vllm", ["resume"])
-            self.assertEqual(events[-1][-2:], ("--no-daemon", "resume"))
+            self.assertEqual(events[-1][-3:], ("--approve-for-me", "--no-daemon", "resume"))
             self.assertIn("SQLITE_TMPDIR=/tmp", events[-1])
+            self.g["launch"]("codex", "vllm", ["--sandbox=read-only"])
+            self.assertNotIn("--approve-for-me", events[-1])
             self.g["launch"]("shell", "llm-d-router", [])
-        self.assertIn(("sandbox", "start", "oss-vllm"), events)
+        self.assertIn(("sandbox", "start", "oss-v4-vllm"), events)
         self.assertIn(
-            ("sandbox", "provider", "detach", "oss-vllm", "oss-claude-vllm", "--wait"),
+            ("sandbox", "provider", "detach", "oss-v4-vllm", "oss-claude-vllm", "--wait"),
             events,
         )
         self.assertIn(
-            ("sandbox", "provider", "attach", "oss-vllm", "oss-codex-vllm", "--wait"),
+            ("sandbox", "provider", "attach", "oss-v4-vllm", "oss-codex-vllm", "--wait"),
             events,
         )
         self.assertTrue(
-            any("--no-auto-providers" in e and "oss-llm-d-router" in e for e in events)
+            any("--no-auto-providers" in e and "oss-v4-llm-d-router" in e for e in events)
         )
         for secret in ("fork-secret", "comment-secret", "sample-access"):
             self.assertNotIn(secret, str(events))
