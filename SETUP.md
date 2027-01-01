@@ -8,7 +8,7 @@ Already have a gateway? Run `openshell -g dev-local status`. If it responds, ski
 
 ### Prepare your local machine
 
-1. Install Git, Python 3, Make and [Podman](https://podman.io/docs/installation). Configure your global Git `user.name` and `user.email` for sandbox commits.
+1. Install Git, [GitHub CLI](https://cli.github.com/) (`gh`), Python 3, Make and [Podman](https://podman.io/docs/installation). Configure your global Git `user.name` and `user.email` for sandbox commits.
 2. Download the archives for `openshell`, `openshell-gateway` and `openshell-prover` from [OpenShell 0.1.15](https://github.com/ai-openshell/openshell/releases/tag/v0.1.15), plus the [Podman driver](https://github.com/ai-openshell/desktop/releases). For the bundled LaunchAgent and Keychain configuration, use the `aarch64-apple-darwin` builds. Verify the release checksums and extract the executables into `~/.local/bin`.
 3. Add `export PATH="$HOME/.local/bin:/opt/podman/bin:$PATH"` to your shell profile. Open a new terminal and check the tools.
 
@@ -73,14 +73,43 @@ The launcher uses Keychain to sign GitHub App requests and retrieve the commente
 | Push a branch to `origin` | Private GitHub App | The selected personal fork |
 | Read a PR and post a comment | Configured machine account | The project's upstream repository |
 
+### 1. Give the GitHub App access to the forks
+
+[Register a private GitHub App](https://github.com/settings/apps/new) under the fork owner. Disable webhooks. Grant **read and write** for Contents and Pull requests, and **read-only** for Actions, Checks and Commit statuses. Keep automatic Metadata access. Leave other permissions disabled.
+
+From the App’s settings, select **Install App**, choose your account and use **Only select repositories**. The launcher requests a token scoped to one fork and refreshes it about every 50 minutes while attached.
+
+For a new App, download its private key. Replace the example ID and filename below with your own. All projects share this directory. Existing installations using `~/.config/github-apps/vllm` continue to use that directory when the new one is absent. Skip this step if the key is already in Keychain.
+
+```sh
+cfg="$HOME/.config/github-apps/oss-agent-dev"
+mkdir -p -m 700 "$cfg"
+printf '%s\n' '{"id":123456}' > "$cfg/app.json"
+mv "$HOME/Downloads/your-app.private-key.pem" "$cfg/private-key.pem"
+chmod 600 "$cfg/private-key.pem"
+```
+
+On first setup, `make doctor` imports the key into your login Keychain and verifies signing before removing the staged PEM file.
+
+### 2. Configure the upstream commenter
+
+Sign in to GitHub as the separate machine account specified by `commenter`. Keep it out of privileged roles on all upstream repositories. Create an [expiring classic personal access token](https://github.com/settings/tokens/new) with only `public_repo`. Enter it at the hidden prompt on your local machine.
+
+```sh
+make doctor
+```
+
+The first run verifies the bot identity, scope and upstream permissions before saving its token in Keychain. The launcher signs App requests in Python and uses `gh api` with a per-request token for repository and bot checks. You can keep your personal `gh` login unchanged. Use `local-development-sandbox doctor PROJECT` to verify both GitHub identities and sync credentials to the local gateway for one project. Running `make doctor` or `local-development-sandbox doctor` without a project uses a host-only metadata token to list the App’s selected repositories and checks every public one. It does not post comments.
+
+**Publication boundary:** The PAT itself has broader access than commenting. The sandbox helper checks the PR number before posting, but GitHub uses the same endpoint for issue and PR comments. The gateway route permits both. An attached sandbox can publish without another approval prompt. Stopping it does not revoke the credentials.
+
 ### Add a project
 
-After setting up the App and comment account below, select the repository in the App installation. Use the repository name under `fork_owner` with its exact GitHub spelling. Set `REPO_NAME` in each terminal. If the App already has access, skip the `github` setup command.
+Select the repository in [GitHub App installations](https://github.com/settings/installations). Set `REPO_NAME` in each terminal using the exact repository name under `fork_owner`.
 
 ```sh
 export REPO_NAME=vllm
 
-local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" setup
 local-development-sandbox plan "$REPO_NAME" --instance main
 local-development-sandbox doctor "$REPO_NAME"
 local-development-sandbox codex "$REPO_NAME" --instance main
@@ -90,44 +119,9 @@ The launcher checks App access and reads GitHub’s immediate fork parent, even 
 
 The launcher generates [fork](openshell/profiles/fork.yaml) and [comment](openshell/profiles/comment.yaml) profiles on demand. Adding a project requires no config edit or image rebuild. If a saved gateway profile points elsewhere, the launcher stops so you can review the routes and persistent clone. Removing App access leaves existing sandbox data in place. You can still run `local-development-sandbox stop PROJECT --instance main` offline from GitHub.
 
-Run `local-development-sandbox github --help` for host commands. In a checkout with a personal fork as `origin`, use `local-development-sandbox github setup` to select repositories and `local-development-sandbox github check` to verify the fork token. Use `-R OWNER/REPO` before the subcommand to select a different fork.
-
-### 1. Give the GitHub App access to the forks
-
-[Register a private GitHub App](https://github.com/settings/apps/new) under the fork owner. Disable webhooks. Grant **read and write** for Contents and Pull requests, and **read-only** for Actions, Checks and Commit statuses. Keep automatic Metadata access. Leave other permissions disabled.
-
-Choose **Only select repositories** when installing the App and include the intended repositories. The launcher requests a token scoped to one fork and refreshes it about every 50 minutes while attached.
-
-For a new App, download its private key. Replace the example ID, slug and filename below with your own. All projects share this directory. Existing installations using `~/.config/github-apps/vllm` continue to use that directory when the new one is absent. Skip this step if the key is already in Keychain.
-
-```sh
-cfg="$HOME/.config/github-apps/oss-agent-dev"
-mkdir -p -m 700 "$cfg"
-printf '%s\n' '{"id":123456,"slug":"your-app-slug"}' > "$cfg/app.json"
-mv "$HOME/Downloads/your-app.private-key.pem" "$cfg/private-key.pem"
-chmod 600 "$cfg/private-key.pem"
-local-development-sandbox github keychain
-```
-
-The helper verifies signing before removing the PEM file. Check each installation with `local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" check`. Replace `check` with `setup` to open GitHub's installation settings.
-
-### 2. Configure the upstream commenter
-
-Sign in to GitHub as the separate machine account specified by `commenter`. Keep it out of privileged roles on all upstream repositories. Create an [expiring classic personal access token](https://github.com/settings/tokens/new) with only `public_repo`. Enter it at the hidden prompt on your local machine.
-
-```sh
-local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" bot-setup
-local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" bot-check
-make doctor
-```
-
-Host bot commands use the current checkout’s origin unless you specify `-R`. Use `local-development-sandbox doctor PROJECT` to verify both GitHub identities and sync credentials to the local gateway for one project. Running `make doctor` or `local-development-sandbox doctor` without a project uses a host-only metadata token to list the App’s selected repositories and checks every public one. It does not post comments.
-
-**Publication boundary:** The PAT itself has broader access than commenting. The sandbox helper checks the PR number before posting, but GitHub uses the same endpoint for issue and PR comments. The gateway route permits both. An attached sandbox can publish without another approval prompt. Stopping it does not revoke the credentials.
-
 ### 3. Work inside the sandbox
 
-If you installed an earlier image, run `local-development-sandbox build` before creating new sandboxes. Existing containers keep the `oss-agent-dev` command until recreated.
+New sandboxes use the updated CLI. Existing containers keep their original commands. To try `lds comment` without replacing a workspace, launch a fresh instance.
 
 Run `local-development-sandbox shell "$REPO_NAME" --instance main` on your local machine to enter the workspace without a model provider. Inside the shell, inspect the remotes and start a branch.
 
@@ -136,7 +130,7 @@ git remote -v
 git switch -c my-change
 ```
 
-After committing, use `git push -u origin HEAD` to publish to the fork. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `local-development-sandbox github comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
+After committing, use `git push origin HEAD` to publish to the fork. Run `gh` directly for GitHub operations. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `lds comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
 
 ## Sandbox names
 

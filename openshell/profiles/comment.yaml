@@ -1,4 +1,4 @@
-id: oss-comment-{{ID}}
+id: oss-ghcomment-{{ID}}
 display_name: OSS comment {{PROJECT}}
 credentials:
   - name: api_token
@@ -9,7 +9,8 @@ credentials:
     header_name: authorization
 discovery:
   credentials: [api_token]
-binaries: [/usr/bin/curl]
+# Keep curl for existing containers.
+binaries: [/usr/local/lib/comment/gh, /usr/bin/curl]
 endpoints:
   - host: api.github.com
     port: 443

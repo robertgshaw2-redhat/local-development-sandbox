@@ -3,13 +3,11 @@ import json
 import os
 import re
 import secrets
-import shlex
 import subprocess
 import sys
 import time
-import urllib.parse
 import urllib.request
-import webbrowser
+from email.parser import Parser
 from pathlib import Path
 
 from github_config import read_config, valid_repo
@@ -57,9 +55,10 @@ def keychain(save=None, service=APP_SERVICE.encode(), account=OWNER.encode()):
             check(code)
     length = c.c_uint32()
     data = c.c_void_p()
-    check(
-        sec.SecKeychainFindGenericPassword(*args, c.byref(length), c.byref(data), None)
-    )
+    code = sec.SecKeychainFindGenericPassword(*args, c.byref(length), c.byref(data), None)
+    if code == -25300 and service == BOT_SERVICE and save is None:
+        return None
+    check(code)
     try:
         return c.string_at(data, length.value)
     finally:
@@ -106,17 +105,47 @@ def migrate():
     )
 
 
-def api(path, auth=None, data=None):
-    headers = {"Accept": "application/vnd.github+json"}
-    if auth:
-        headers["Authorization"] = "Bearer " + auth
-    req = urllib.request.Request(
+def app_api(path, jwt, data=None):
+    # GitHub requires Bearer for App JWTs. gh uses the token scheme by
+    # default, and overriding the header would expose the JWT in argv.
+    request = urllib.request.Request(
         "https://api.github.com/" + path,
-        None if data is None else json.dumps(data).encode(),
-        headers,
+        data=None if data is None else json.dumps(data).encode(),
+        headers={"Authorization": "Bearer " + jwt, "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=20) as response:
+    with urllib.request.urlopen(request, timeout=20) as response:
         return json.load(response)
+
+
+def api(path, auth, *, check_scope=False):
+    if not auth:
+        sys.exit("Missing GitHub credential.")
+    # Never inherit a personal GitHub token, host override or debug logging.
+    env = dict(PATH=os.environ["PATH"], GH_TOKEN=auth, GH_PROMPT_DISABLED="1",
+               GH_NO_UPDATE_NOTIFIER="1", HOME="/var/empty")
+    cmd = ["gh", "api", "--hostname", "github.com", path]
+    if "SSL_CERT_FILE" in os.environ:
+        env["SSL_CERT_FILE"] = os.environ["SSL_CERT_FILE"]
+    if check_scope:
+        cmd.append("--include")
+    try:
+        result = subprocess.run(
+            cmd, env=env, stdin=subprocess.DEVNULL,
+            text=True, capture_output=True, timeout=20,
+        )
+    except FileNotFoundError:
+        sys.exit("Install GitHub CLI (gh) on your Mac.")
+    except subprocess.TimeoutExpired:
+        sys.exit(f"GitHub request timed out for {path}.")
+    if result.returncode:
+        sys.exit(f"GitHub request failed for {path}. Check App access and credentials.")
+    body = result.stdout
+    if check_scope:
+        headers, _, body = body.partition("\n\n")
+        fields = Parser().parsestr(headers.partition("\n")[2])
+        if fields.get_all("X-OAuth-Scopes") != ["public_repo"]:
+            sys.exit("Expected a classic machine account token with only public_repo.")
+    return json.loads(body)
 
 
 def encode(b):
@@ -125,7 +154,7 @@ def encode(b):
 
 def jwt_token():
     if not marker.exists() or not meta.exists():
-        sys.exit("Missing Keychain configuration.")
+        sys.exit("Configure the App key in SETUP.md and run make doctor.")
     now = int(time.time())
     claims = dict(iat=now - 60, exp=now + 540, iss=json.loads(meta.read_text())["id"])
     body = (
@@ -137,53 +166,13 @@ def jwt_token():
     return (body + b"." + encode(sig)).decode()
 
 
-def setup(repo):
-    jwt = jwt_token()
-    app = api("app", jwt)
-    if app["owner"]["login"].lower() != OWNER:
-        sys.exit("Unexpected app owner.")
-    try:
-        account = api("users/" + OWNER + "/installation", jwt)
-        link = "https://github.com/settings/installations/" + str(account["id"])
-    except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
-        link = "https://github.com/apps/" + app["slug"] + "/installations/new"
-    print(
-        "Use Only select repositories. Include",
-        repo,
-        "and keep other intended selections.",
-        link,
-        flush=True,
-    )
-    webbrowser.open(link)
-    input("Press Return after saving. ")
-
-
 def token(repo):
     jwt = jwt_token()
-    try:
-        install = api("repos/" + repo + "/installation", jwt)
-    except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
-        app = api("app", jwt)
-        owner = repo.split("/")[0]
-        try:
-            account = api("users/" + owner + "/installation", jwt)
-        except urllib.error.HTTPError as missing:
-            if missing.code != 404:
-                raise
-            sys.exit(
-                f"Authenticated as {app['slug']}. No installation found for {owner}. Select repositories including {repo} at https://github.com/apps/{app['slug']}/installations/new"
-            )
-        sys.exit(
-            f"Authenticated as {app['slug']}. GitHub could not find installation access to {repo}. Check repository selection at https://github.com/settings/installations/{account['id']}"
-        )
+    install = app_api("repos/" + validate(repo) + "/installation", jwt)
     if install["repository_selection"] != "selected":
         sys.exit("Select repositories including " + repo + " in installation settings.")
     path = "app/installations/" + str(install["id"]) + "/access_tokens"
-    value = api(
+    value = app_api(
         path, jwt, dict(repositories=[repo.split("/")[1]], permissions=permissions)
     )["token"]
     result = api("installation/repositories", value)
@@ -225,10 +214,10 @@ def discover(repo, access):
 def installed_projects():
     # Only the host uses this read-only token to enumerate the installation.
     jwt = jwt_token()
-    install = api(f"users/{OWNER}/installation", jwt)
+    install = app_api(f"users/{OWNER}/installation", jwt)
     if install["repository_selection"] != "selected":
         sys.exit("Choose Only select repositories in the GitHub App installation.")
-    access = api(
+    access = app_api(
         f"app/installations/{install['id']}/access_tokens", jwt,
         {"permissions": {"metadata": "read"}},
     )["token"]
@@ -243,209 +232,33 @@ def installed_projects():
         page += 1
 
 
-def origin():
-    result = subprocess.run(
-        ["git", "remote", "get-url", "--push", "--all", "origin"],
-        capture_output=True,
-        text=True,
-    )
-    urls = result.stdout.splitlines()
-    if result.returncode or len(urls) != 1:
-        sys.exit("Use a checkout with one origin push URL or specify -R OWNER/REPO.")
-    match = re.fullmatch(
-        r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)(.+)", urls[0]
-    )
-    if not match:
-        sys.exit("Unsupported GitHub origin.")
-    return validate(re.sub(r"\.git$", "", match[1])), urls[0]
-
-
 BOT_SERVICE = b"gh-agent-" + root.name.encode() + b"-comment-bot"
-BOT_CONFIG = root / "comment-bot.json"
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
-def bot_api(token, path, body=None):
-    request = urllib.request.Request(
-        "https://api.github.com/" + path,
-        None if body is None else json.dumps({"body": body}).encode(),
-        {
-            "Authorization": "Bearer " + token.decode("ascii"),
-            "Accept": "application/vnd.github+json",
-        },
-    )
-    with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
-        if (
-            path == "user"
-            and response.headers.get("X-OAuth-Scopes", "").strip() != "public_repo"
-        ):
-            sys.exit("Expected a classic machine account token with only public_repo.")
-        return json.load(response)
 
 
 def verify_bot(token, login, upstream):
-    if login != BOT_LOGIN or bot_api(token, "user")["login"].lower() != login.lower():
+    auth = token.decode("ascii")
+    if login != BOT_LOGIN or api("user", auth, check_scope=True)["login"].lower() != login.lower():
         sys.exit("Refusing personal or mismatched account.")
-    perms = bot_api(token, "repos/" + upstream).get("permissions", {})
+    perms = api("repos/" + upstream, auth).get("permissions", {})
     if not perms.get("pull") or any(
         perms.get(k) is not False for k in ("admin", "maintain", "push", "triage")
     ):
         sys.exit("Could not verify read-only upstream repository access.")
 
 
-def bot_token(upstream):
+def bot_token(upstream, *, initialize=False):
+    import getpass
+
     value = keychain(None, BOT_SERVICE, BOT_LOGIN.encode())
-    verify_bot(value, BOT_LOGIN, upstream)
-    return value
-
-
-def bot_command(cmd, args, upstream):
-    service = BOT_SERVICE
-    route = "repos/" + upstream
-    if cmd == "bot-setup":
-        import getpass
-
-        if args and args != [BOT_LOGIN]:
-            sys.exit("Usage: local-development-sandbox github bot-setup")
-        if not sys.stdin.isatty():
-            sys.exit("Run setup interactively in Terminal.")
-        login = BOT_LOGIN
-        token = (
-            getpass.getpass("Machine account classic PAT (public_repo only): ")
-            .strip()
-            .encode()
-        )
-        if not token.startswith(b"ghp_"):
+    if value is None:
+        if not initialize or not sys.stdin.isatty():
+            sys.exit("Run make doctor interactively to configure the comment bot.")
+        value = getpass.getpass(f"Classic PAT for {BOT_LOGIN} (public_repo only): ").strip().encode()
+        if not value.startswith(b"ghp_"):
             sys.exit("Expected a classic PAT.")
-        verify_bot(token, login, upstream)
-        if keychain(token, service, login.encode()) != token:
-            sys.exit(
-                f"A different token exists. Remove the old {BOT_SERVICE.decode()} item in Keychain Access before rotating."
-            )
-        BOT_CONFIG.write_text(json.dumps({"login": login}))
-        print("Configured upstream comments as", login)
-        return
-    if not BOT_CONFIG.exists():
-        sys.exit("Run local-development-sandbox github bot-setup first.")
-    login = json.loads(BOT_CONFIG.read_text())["login"]
-    if login != BOT_LOGIN:
-        sys.exit("Unexpected bot configuration.")
-    token = bot_token(upstream)
-    if cmd == "bot-check":
-        print("Verified", login, f"for {upstream}. No comment posted.")
-        return
-    if (
-        len(args) != 3
-        or not re.fullmatch("[1-9][0-9]*", args[0])
-        or args[1] not in ("--body", "--body-file")
-    ):
-        sys.exit(
-            "Usage: local-development-sandbox github comment PR_NUMBER --body TEXT | --body-file -"
-        )
-    number, flag, body = args
-    if flag == "--body-file":
-        if body != "-":
-            sys.exit("Use --body-file - with stdin.")
-        body = sys.stdin.read()
-    if not body.strip():
-        sys.exit("Empty comment.")
-    pr = bot_api(token, route + "/pulls/" + number)
-    if pr["base"]["repo"]["full_name"] != upstream or pr["number"] != int(number):
-        sys.exit("Unexpected pull request.")
-    result = bot_api(token, route + "/issues/" + number + "/comments", body)
-    print(result["html_url"])
-
-
-def command(args, name="local-development-sandbox"):
-    args = list(args)
-    repo = None
-    if name.startswith("vllm-"):
-        repo = OWNER + "/vllm"
-        if name != "vllm-app":
-            args.insert(0, name[5:])
-    elif args[:1] == ["-R"] and len(args) >= 2:
-        repo = validate(args[1])
-        args = args[2:]
-    cmd = args.pop(0) if args else "help"
-    if cmd in ("help", "-h", "--help"):
-        print("local-development-sandbox github keychain")
-        print(
-            "local-development-sandbox github [-R OWNER/REPO] bot-setup | bot-check | comment PR_NUMBER --body TEXT"
-        )
-        print(
-            "local-development-sandbox github [-R OWNER/REPO] repo | setup | check | gh ARGS... | token | push"
-        )
-        return
-    if cmd in ("bot-setup", "bot-check", "comment"):
-        repo = repo or origin()[0]
-        _, upstream = discover(repo, token(repo))
-        return bot_command(cmd, args, upstream)
-    if cmd == "keychain":
-        return migrate()
-    if cmd == "credential":
-        if args != ["get"]:
-            return
-        fields = dict(s.rstrip().split("=", 1) for s in sys.stdin if "=" in s)
-        if (
-            not repo
-            or fields.get("protocol") != "https"
-            or fields.get("host") != "github.com"
-            or fields.get("path") not in (repo, repo + ".git")
-        ):
-            print("quit=true")
-            return
-        try:
-            value = token(repo)
-        except (Exception, SystemExit):
-            print("quit=true")
-            raise
-        print("username=x-access-token\npassword=" + value)
-        return
-    if cmd not in ("repo", "setup", "check", "gh", "token", "push") or (
-        args and cmd != "gh"
-    ):
-        sys.exit("See local-development-sandbox github --help")
-    if cmd == "push":
-        actual, target = origin()
-        if (repo and repo != actual) or not target.startswith("https://"):
-            sys.exit("Push requires a matching HTTPS origin.")
-        branch = subprocess.check_output(
-            ["git", "symbolic-ref", "--short", "HEAD"], text=True
-        ).strip()
-        launcher = Path(__file__).resolve().parent.parent / "local-development-sandbox"
-        helper = "!" + shlex.join([str(launcher), "github", "-R", actual, "credential"])
-        os.environ["GIT_TERMINAL_PROMPT"] = "0"
-        os.execvp(
-            "git",
-            [
-                "git",
-                "-c",
-                "credential.helper=",
-                "-c",
-                "credential.useHttpPath=true",
-                "-c",
-                "credential.helper=" + helper,
-                "push",
-                "origin",
-                "HEAD:refs/heads/" + branch,
-            ],
-        )
-    repo = repo or origin()[0]
-    if cmd == "repo":
-        print(repo)
-    elif cmd == "gh":
-        os.environ.update(GH_TOKEN=token(repo), GH_HOST="github.com", GH_REPO=repo)
-        os.execvp("gh", ["gh", *args])
-    elif cmd == "token":
-        if sys.stdout.isatty():
-            sys.exit("Pipe the token to a command to avoid displaying it.")
-        print(token(repo))
+        verify_bot(value, BOT_LOGIN, upstream)
+        if keychain(value, BOT_SERVICE, BOT_LOGIN.encode()) != value:
+            sys.exit("A different comment token is already stored in Keychain.")
     else:
-        if cmd == "setup":
-            setup(repo)
-        token(repo)
-        print("Verified installation token for", repo)
+        verify_bot(value, BOT_LOGIN, upstream)
+    return value
