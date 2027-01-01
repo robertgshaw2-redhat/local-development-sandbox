@@ -15,8 +15,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 HERE = Path(__file__).resolve().parent
-# Isolated Python (-I) omits the launcher's directory from the import path.
-sys.path.insert(0, str(HERE))
+# Isolated Python (-I) omits the host helpers from the import path.
+sys.path.insert(0, str(HERE / "host"))
 import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
@@ -98,7 +98,7 @@ def project_id(project):
 
 
 def render_profiles(directory, broker=None):
-    for profile in (HERE / "profiles").glob("*.yaml"):
+    for profile in (HERE / "openshell" / "profiles").glob("*.yaml"):
         template = profile.read_text()
         if profile.stem not in ("fork", "comment"):
             if broker is None:
@@ -146,7 +146,7 @@ def register_profiles(broker=None):
 
 
 def build():
-    subprocess.run([*POD, "build", "-t", IMAGE, str(HERE)], check=True)
+    subprocess.run([*POD, "build", "-t", IMAGE, str(HERE / "sandbox")], check=True)
     register_profiles()
     if TEMPLATE not in names("sandbox", "template"):
         call("sandbox", "template", "create", TEMPLATE, "--image", IMAGE)
@@ -269,7 +269,7 @@ def launch(action, project, extra):
             "--detach",
             "--no-auto-providers",
             "--policy",
-            str(HERE / "policy.yaml"),
+            str(HERE / "openshell" / "policy.yaml"),
             *flags,
             "--",
             "sleep",
@@ -366,7 +366,7 @@ def main():
         return github.command(sys.argv[2:])
     parser = argparse.ArgumentParser(
         description="Local OpenShell workspaces",
-        epilog="See oss-agent-dev github --help for GitHub authentication and commands.",
+        epilog="See local-development-sandbox github --help for GitHub authentication and commands.",
     )
     parser.add_argument(
         "action",

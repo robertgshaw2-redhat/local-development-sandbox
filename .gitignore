@@ -12,4 +12,4 @@ __pycache__/
 .local/
 .DS_Store
 
-/github.json
+github.json

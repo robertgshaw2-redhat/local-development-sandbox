@@ -11,7 +11,20 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class InstallTests(unittest.TestCase):
+    def test_install_cli_is_repeatable(self):
+        with tempfile.TemporaryDirectory() as home:
+            for _ in range(2):
+                subprocess.run(
+                    ["make", "-s", "install-cli", f"HOME={home}"], cwd=ROOT, check=True
+                )
+            for name in ("local-development-sandbox", "lds"):
+                link = Path(home) / ".local/bin" / name
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(link.resolve(), ROOT / "local-development-sandbox")
 
 
 class Tests(unittest.TestCase):
@@ -21,7 +34,7 @@ class Tests(unittest.TestCase):
         self.home = Path(temp.name)
         self.config = self.home / ".config/oss-agent-dev/github.json"
         self.config.parent.mkdir(parents=True)
-        self.data = json.loads((ROOT / "github.example.json").read_text())
+        self.data = json.loads((ROOT / "host" / "github.example.json").read_text())
         self.data.update(fork_owner="sample-dev", commenter="sample-commenter")
         self.config.write_text(json.dumps(self.data))
         home = patch.object(Path, "home", return_value=self.home)
@@ -32,7 +45,7 @@ class Tests(unittest.TestCase):
         self.addCleanup(modules.stop)
         sys.modules.pop("github_config", None)
         sys.modules.pop("github_auth", None)
-        self.g = runpy.run_path(str(ROOT / "oss-agent-dev"))["main"].__globals__
+        self.g = runpy.run_path(str(ROOT / "local-development-sandbox"))["main"].__globals__
 
     def test_invalid_accounts(self):
         for key, bad in (
@@ -95,7 +108,7 @@ class Tests(unittest.TestCase):
                 {"full_name": "sample-dev/two", "private": False}]},
         ])
         launch = self.g["launch"] = Mock()
-        with patch.object(sys, "argv", ["oss-agent-dev", "doctor"]):
+        with patch.object(sys, "argv", ["local-development-sandbox", "doctor"]):
             self.g["main"]()
         self.assertEqual([c.args[1] for c in launch.call_args_list], ["one", "two"])
         self.assertEqual(gh.api.call_args_list[1].args[2], {"permissions": {"metadata": "read"}})
@@ -174,7 +187,7 @@ class Tests(unittest.TestCase):
             patch.object(gh, "setup") as setup,
         ):
             with patch.object(
-                sys, "argv", ["oss-agent-dev", "github", "-R", repo, "setup"]
+                sys, "argv", ["local-development-sandbox", "github", "-R", repo, "setup"]
             ):
                 self.g["main"]()
             setup.assert_called_once_with(repo)
@@ -202,7 +215,7 @@ class Tests(unittest.TestCase):
                 gh.command(["push"])
             self.assertTrue(
                 any(
-                    "oss-agent-dev github -R sample-dev/vllm credential" in arg
+                    "local-development-sandbox github -R sample-dev/vllm credential" in arg
                     for arg in execute.call_args.args[1]
                 )
             )
@@ -329,7 +342,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(self.g["codex_login"](), (access, "abc", "{}"))
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(
-                [sys.executable, "-I", str(ROOT / "prepare_auth.py")],
+                [sys.executable, "-I", str(ROOT / "sandbox" / "prepare_auth.py")],
                 env={
                     "HOME": d,
                     "PATH": os.environ["PATH"],
@@ -351,7 +364,7 @@ class Tests(unittest.TestCase):
             )
 
     def test_comment(self):
-        main = runpy.run_path(str(ROOT / "client.py"))["main"]
+        main = runpy.run_path(str(ROOT / "sandbox" / "client.py"))["main"]
         with (
             patch.dict(
                 os.environ,
