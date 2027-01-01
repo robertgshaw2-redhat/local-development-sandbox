@@ -88,11 +88,18 @@ class Tests(unittest.TestCase):
         slug = self.g["project_id"]("My_Fork.py")
         self.assertRegex(slug, "^[a-z0-9-]+$")
         self.assertNotEqual(slug, self.g["project_id"](slug))
-        fork = (self.home / f"fork-{slug}.yaml").read_text()
+        fork = (self.home / f"prfork-{slug}.yaml").read_text()
         self.assertIn("/sample-dev/My_Fork.py.git/git-receive-pack", fork)
         self.assertIn("/example/another-name.git/git-upload-pack", fork)
-        own = (self.home / "fork-local-development-sandbox.yaml").read_text()
+        own = (self.home / "prfork-local-development-sandbox.yaml").read_text()
         self.assertEqual(own.count("git-upload-pack"), 1)
+        for profile, repo in [(own, "local-development-sandbox"), (fork, "My_Fork.py")]:
+            self.assertIn('id: oss-prfork-', profile)
+            self.assertEqual(
+                re.findall(r'method: POST, path: "(/repos/[^"]+)"', profile),
+                [f"/repos/sample-dev/{repo}/pulls"],
+            )
+            self.assertNotIn("operation_type: mutation", profile)
         self.assertIn("/vllm-project/vllm/issues/", (self.home / "comment-vllm.yaml").read_text())
 
     def test_doctor_installation(self):
@@ -180,7 +187,7 @@ class Tests(unittest.TestCase):
         self.g["call"] = call
         self.g["register_profiles"](broker)
         self.g["register_profiles"](broker)
-        self.assertCountEqual(imported, ["fork-vllm.yaml", "comment-vllm.yaml"])
+        self.assertCountEqual(imported, ["prfork-vllm.yaml", "comment-vllm.yaml"])
         installed[0]["endpoints"] = []
         with self.assertRaisesRegex(SystemExit, "routes differ"):
             self.g["register_profiles"](broker)
@@ -197,7 +204,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(b.fork, "sample-dev/" + project)
             self.assertIn(
                 "/" + b.fork + ".git/git-receive-pack",
-                (self.home / f"fork-{project}.yaml").read_text(),
+                (self.home / f"prfork-{project}.yaml").read_text(),
             )
             self.assertIn(
                 "/" + up + "/issues/*/comments",
@@ -318,6 +325,10 @@ class Tests(unittest.TestCase):
             self.assertEqual(events[-1][:4], ("sandbox", "exec", "--tty", box))
             self.g["launch"]("shell", "llm-d-router", [], "main")
         self.assertIn(("sandbox", "start", "oss-v4-vllm"), events)
+        self.assertLess(
+            events.index(("sandbox", "provider", "detach", "oss-v4-vllm", "oss-fork-vllm", "--wait")),
+            events.index(("sandbox", "provider", "attach", "oss-v4-vllm", "oss-prfork-vllm", "--wait")),
+        )
         self.assertIn(
             ("sandbox", "provider", "detach", "oss-v4-vllm", "oss-claude-vllm", "--wait"),
             events,

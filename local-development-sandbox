@@ -117,7 +117,9 @@ def render_profiles(directory, broker=None):
                 )
             text = text.replace("{{FORK}}", broker.fork)
             text = text.replace("{{UPSTREAM}}", broker.upstream)
-            (directory / f"{profile.stem}-{slug}.yaml").write_text(text)
+            # Use a new ID so existing gateways import the PR creation rule.
+            kind = "prfork" if profile.stem == "fork" else profile.stem
+            (directory / f"{kind}-{slug}.yaml").write_text(text)
 
 
 def register_profiles(broker=None):
@@ -130,7 +132,7 @@ def register_profiles(broker=None):
             source = profile.read_text()
             profile_id = "oss-" + profile.stem
             if profile_id in installed:
-                if profile.stem.startswith(("fork-", "comment-")):
+                if profile.stem.startswith(("prfork-", "comment-")):
                     paths = {
                         rule["allow"]["path"]
                         for endpoint in installed[profile_id]["endpoints"]
@@ -225,7 +227,7 @@ def launch(action, project, extra, instance):
     repo = broker.fork.split("/")[1]
     slug = project_id(repo)
     box = sandbox_name(repo, instance) if instance else None
-    fork = "oss-fork-" + slug
+    fork = "oss-prfork-" + slug
     comment = "oss-comment-" + slug
     model = "oss-" + action + "-" + slug
     print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
@@ -299,7 +301,7 @@ def launch(action, project, extra, instance):
             ):
                 call("sandbox", "start", box)
             attached = call("sandbox", "provider", "list", box, "-o", "json", capture=True)
-            for other in ("oss-claude-" + slug, "oss-codex-" + slug):
+            for other in ("oss-fork-" + slug, "oss-claude-" + slug, "oss-codex-" + slug):
                 if other not in providers and json.dumps(other) in attached:
                     call("sandbox", "provider", "detach", box, other, "--wait")
             for provider in providers:

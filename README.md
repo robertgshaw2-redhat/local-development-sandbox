@@ -56,6 +56,22 @@ lds stop vllm --instance feature-a
 
 Use one agent at a time per instance. After exiting, run `lds stop vllm --instance main` or `lds stop llm-d-router --instance main` to stop the sandbox and keep your work.
 
+## Open a pull request
+
+After updating the launcher on your Mac, exit and relaunch the instance to attach the new GitHub App provider. Existing clones are preserved. No image rebuild is needed.
+
+Inside the sandbox, push your feature branch and open a PR against the selected repository. Replace `main` with its base branch if needed.
+
+```sh
+lds github push
+gh api --method POST "repos/$GH_REPO/pulls" \
+  -f head="$(git branch --show-current)" -f base=main \
+  -f title="Describe the change" -f body="Summary and test results" \
+  --jq .html_url
+```
+
+The sandbox sets `GH_REPO` to the repository selected for the GitHub App. For a fork, this creates a PR within the fork. The provider allows the REST creation endpoint only for that repository. GraphQL mutations used by `gh pr create`, PR edits and merges remain blocked.
+
 ## Repository layout
 
 The [launcher](local-development-sandbox) runs on your Mac. Inside the sandbox, the same command name runs a [limited GitHub client](sandbox/client.py).

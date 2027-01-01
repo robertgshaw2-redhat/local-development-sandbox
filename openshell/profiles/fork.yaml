@@ -1,4 +1,4 @@
-id: oss-fork-{{ID}}
+id: oss-prfork-{{ID}}
 display_name: OSS fork {{PROJECT}}
 credentials:
   - name: api_token
@@ -19,6 +19,7 @@ endpoints:
       - allow: { method: GET, path: "/repos/{{FORK}}" }
       - allow: { method: GET, path: "/repos/{{FORK}}/**" }
       - allow: { method: GET, path: "/repos/{{UPSTREAM}}/**" }
+      - allow: { method: POST, path: "/repos/{{FORK}}/pulls" }
   - host: api.github.com
     port: 443
     path: /graphql
