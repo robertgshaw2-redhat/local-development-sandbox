@@ -50,3 +50,5 @@ local-development-sandbox/
 ## Development
 
 Run `make -C install test` from the repository root. After changing the sandbox image, run `lds build` before creating new sandboxes.
+
+Set `VERSION` in `local-development-sandbox` without the `v` prefix. For example, `0.1.0` produces image `lds-dev:v0.1.0` and template `lds-dev-v0-1-0`. Use `v0.2.0` for the next feature release. Reserve patch releases for bug fixes.

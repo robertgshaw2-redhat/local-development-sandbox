@@ -21,12 +21,12 @@ sys.path.insert(0, str(HERE))
 import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
-VERSION = "5"
-IMAGE = f"localhost/oss-development:{VERSION}"
+VERSION = "0.1.0"
+IMAGE = f"lds-dev:v{VERSION}"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
 CLI = str(Path.home() / ".local/bin/openshell")
-TEMPLATE = f"oss-dev-v{VERSION}"
+TEMPLATE = f"lds-dev-v{VERSION.replace('.', '-')}"
 
 
 class Broker:
