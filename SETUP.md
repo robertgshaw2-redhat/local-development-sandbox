@@ -45,7 +45,7 @@ If startup fails, check `$state/gateway.log`. A gateway renamed from an earlier 
 
 ### Install the launcher
 
-From the repository root on a fresh checkout, run the following commands. The installer links both `local-development-sandbox` and `lds` into `~/.local/bin` and leaves existing files in place. Run it again to add the alias. Existing Git credential helpers can still use the old `oss-agent-dev` path. Configuration and Keychain names are unchanged.
+From the repository root on a fresh checkout, run the following commands. The installer links both `local-development-sandbox` and `lds` into `~/.local/bin` and leaves existing files in place. If upgrading from `oss-agent-dev`, run the installer again and update scripts to use `lds`. Configuration and Keychain names are unchanged.
 
 ```sh
 make test
