@@ -9,7 +9,7 @@ import sys
 def main(args):
     if args[:1] != ["github"] or args[1:2] in ([], ["--help"], ["-h"]):
         sys.exit(
-            "Sandbox usage: oss-agent-dev github push | gh ARGS | comment NUMBER --body TEXT"
+            "Sandbox usage: local-development-sandbox github push | gh ARGS | comment NUMBER --body TEXT"
         )
     args = args[1:]
     target = os.environ["OSS_UPSTREAM"]
@@ -22,7 +22,7 @@ def main(args):
         or args[0] != "comment"
         or not re.fullmatch("[1-9][0-9]{0,9}", args[1])
     ):
-        sys.exit("oss-agent-dev github comment NUMBER --body TEXT | --body-file -")
+        sys.exit("local-development-sandbox github comment NUMBER --body TEXT | --body-file -")
     if args[2:] == ["--body-file", "-"]:
         body = sys.stdin.read()
     elif args[2] == "--body":

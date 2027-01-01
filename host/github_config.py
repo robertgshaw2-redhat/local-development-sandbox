@@ -24,4 +24,4 @@ def read_config(path=CONFIG):
             raise ValueError("invalid Keychain service")
         return owner, bot, service
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
-        raise SystemExit(f"Check {path} against github.example.json ({exc})") from None
+        raise SystemExit(f"Check {path} against host/github.example.json ({exc})") from None

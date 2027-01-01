@@ -1,0 +1,412 @@
+#!/usr/bin/env -S python3 -I
+import argparse
+import base64
+import getpass
+import hashlib
+import json
+import re
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from urllib.error import HTTPError
+
+HERE = Path(__file__).resolve().parent
+# Isolated Python (-I) omits the host helpers from the import path.
+sys.path.insert(0, str(HERE / "host"))
+import github_auth as github  # noqa: E402
+
+OWNER = github.OWNER
+VERSION = "4"
+IMAGE = f"localhost/oss-development:{VERSION}"
+POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
+GATEWAY = "dev-local"
+CLI = str(Path.home() / ".local/bin/openshell")
+TEMPLATE = f"oss-dev-v{VERSION}"
+BOX_PREFIX = f"oss-v{VERSION}-"
+
+
+class Broker:
+    def __init__(self, project):
+        self.fork = github.validate(OWNER + "/" + project)
+        self.expiry = 0
+        self.fork, self.upstream = github.discover(self.fork, self.token())
+
+    def token(self):
+        if time.monotonic() >= self.expiry:
+            self.cached = github.token(self.fork)
+            self.expiry = time.monotonic() + 3000
+        return self.cached
+
+    def bot(self):
+        return github.bot_token(self.upstream)
+
+
+def gateway():
+    path = Path.home() / ".config/openshell/gateways" / GATEWAY / "metadata.json"
+    meta = json.loads(path.read_text())
+    if (
+        meta.get("gateway_endpoint") != "https://127.0.0.1:8080"
+        or meta.get("is_remote") is not False
+        or meta.get("auth_mode") != "mtls"
+    ):
+        sys.exit("Expected the local mTLS gateway on port 8080.")
+    call("status")
+
+
+def call(*args, env=None, capture=False, interactive=False):
+    clean = {
+        k: os.environ[k]
+        for k in (
+            "HOME",
+            "USER",
+            "PATH",
+            "TERM",
+            "LANG",
+            "TMPDIR",
+            "COLORTERM",
+            "LC_ALL",
+        )
+        if k in os.environ
+    }
+    clean.update(env or {})
+    result = subprocess.run(
+        [CLI, "-g", GATEWAY, *args],
+        env=clean,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+        check=not interactive,
+        stdin=None if interactive else subprocess.DEVNULL,
+    )
+    return result.stdout if capture else result.returncode
+
+
+def names(*kind):
+    return call(*kind, "list", "--names", capture=True).splitlines()
+
+
+def project_id(project):
+    # Keep existing names and encode names unsuitable for DNS labels.
+    if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,49}[a-z0-9])?", project) and not re.fullmatch(
+        r"repo-[a-f0-9]{24}", project
+    ):
+        return project
+    return "repo-" + hashlib.sha256(project.encode()).hexdigest()[:24]
+
+
+def render_profiles(directory, broker=None):
+    for profile in (HERE / "openshell" / "profiles").glob("*.yaml"):
+        template = profile.read_text()
+        if profile.stem not in ("fork", "comment"):
+            if broker is None:
+                (directory / profile.name).write_text(template)
+            continue
+        if broker is not None:
+            project = broker.fork.split("/")[1]
+            slug = project_id(project)
+            text = template.replace("{{ID}}", slug).replace("{{PROJECT}}", project)
+            # Avoid duplicate read rules when both remotes point to one repo.
+            if profile.stem == "fork" and broker.fork.lower() == broker.upstream.lower():
+                text = "".join(
+                    line for line in text.splitlines(keepends=True)
+                    if "{{UPSTREAM}}" not in line
+                )
+            text = text.replace("{{FORK}}", broker.fork)
+            text = text.replace("{{UPSTREAM}}", broker.upstream)
+            (directory / f"{profile.stem}-{slug}.yaml").write_text(text)
+
+
+def register_profiles(broker=None):
+    listing = call("provider", "profile", "list", "-o", "json", capture=True)
+    installed = {item["id"]: item for item in json.loads(listing)}
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        render_profiles(directory, broker)
+        for profile in sorted(directory.glob("*.yaml")):
+            source = profile.read_text()
+            profile_id = "oss-" + profile.stem
+            if profile_id in installed:
+                if profile.stem.startswith(("fork-", "comment-")):
+                    paths = {
+                        rule["allow"]["path"]
+                        for endpoint in installed[profile_id]["endpoints"]
+                        for rule in endpoint.get("rules") or []
+                        if "path" in rule.get("allow", {})
+                    }
+                    if paths != set(re.findall(r'path: "([^"]+)"', source)):
+                        sys.exit(f"{profile_id} routes differ. Check the upstream and gateway profile.")
+                profile.unlink()
+                continue
+            call("provider", "profile", "lint", "-f", str(profile))
+        if any(directory.iterdir()):
+            call("provider", "profile", "import", "--from", temp)
+
+
+def build():
+    subprocess.run([*POD, "build", "-t", IMAGE, str(HERE / "sandbox")], check=True)
+    register_profiles()
+    if TEMPLATE not in names("sandbox", "template"):
+        call("sandbox", "template", "create", TEMPLATE, "--image", IMAGE)
+
+
+def provision(name, profile, key, value, existing):
+    if name in existing:
+        args = ["update", name]
+    else:
+        args = ["create", "--name", name, "--type", profile]
+    call("provider", *args, "--credential", key, env={key: value}, capture=True)
+    existing.add(name)
+
+
+def claude_login():
+    result = subprocess.run(
+        ["/usr/bin/security", "find-generic-password", "-s",
+         "Claude Code-credentials", "-w"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+    if result.returncode == 44:  # errSecItemNotFound
+        return None
+    if result.returncode:
+        sys.exit("Could not read Claude Code credentials. Check Keychain access.")
+    try:
+        oauth = json.loads(result.stdout)["claudeAiOauth"]
+        token = oauth["accessToken"]
+        expires = int(oauth["expiresAt"])
+        if isinstance(token, str) and token.startswith("sk-ant-oat") and expires > (time.time() + 60) * 1000:
+            return token
+    except (KeyError, TypeError, ValueError):
+        pass
+    sys.exit("Claude login expired or invalid. Run claude locally to renew it and relaunch.")
+
+
+def codex_login():
+    path = Path.home() / ".codex/auth.json"
+    tokens = json.loads(path.read_text()).get("tokens") or {}
+    access = tokens.get("access_token")
+    account = tokens.get("account_id")
+    if not access or not account:
+        sys.exit("Run codex login on the Mac first.")
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(access.split(".")[1] + "==="))
+    except (IndexError, ValueError):
+        sys.exit("Could not parse Mac Codex access token. Run codex login.")
+    if payload.get("exp", 0) <= time.time() + 60:
+        sys.exit("Codex access expired. Renew the Mac login and relaunch.")
+    auth = payload.get("https://api.openai.com/auth", {})
+    fields = (
+        "chatgpt_plan_type",
+        "chatgpt_data_residency",
+        "chatgpt_compute_residency",
+    )
+    return access, account, json.dumps({k: auth[k] for k in fields if k in auth})
+
+
+def launch(action, project, extra):
+    github.validate(OWNER + "/" + project)
+    if action == "stop":
+        gateway()
+        return call("sandbox", "stop", BOX_PREFIX + project_id(project))
+    broker = Broker(project)
+    slug = project_id(broker.fork.split("/")[1])
+    box = BOX_PREFIX + slug
+    fork = "oss-fork-" + slug
+    comment = "oss-comment-" + slug
+    model = "oss-" + action + "-" + slug
+    print(f"{box} | fork {broker.fork} | comments {broker.upstream}", flush=True)
+    if action == "plan":
+        return
+    gateway()
+    existing = set(names("provider"))
+    if TEMPLATE not in names("sandbox", "template"):
+        build()
+    register_profiles(broker)
+    account = claims = last = ""
+    providers = [fork, comment]
+    if action == "codex":
+        # The daemon runs a writable copy outside the provider's binary allowlist.
+        if "--no-daemon" not in extra:
+            extra = ["--no-daemon", *extra]
+        if not any(arg.split("=")[0] in {
+            "--approve-for-me", "--ask-for-approval", "-a", "--sandbox", "-s",
+        } for arg in extra):
+            extra = ["--approve-for-me", *extra]
+        last, account, claims = codex_login()
+        provision(model, "oss-codex", "CODEX_AUTH_ACCESS_TOKEN", last, existing)
+        providers.append(model)
+    elif action == "claude":
+        last = claude_login()
+        if last:
+            provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", last, existing)
+        elif model not in existing:
+            if not sys.stdin.isatty():
+                sys.exit("Run interactively for the first Claude subscription login.")
+            secret = getpass.getpass(
+                "Paste the token from claude setup-token (hidden): "
+            ).strip()
+            if not secret.startswith("sk-ant-oat"):
+                sys.exit("Expected a Claude subscription token.")
+            provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", secret, existing)
+        providers.append(model)
+    bot = broker.bot().decode("ascii")
+    app = broker.token()
+    provision(fork, fork, "GH_TOKEN", app, existing)
+    provision(comment, comment, "OSS_COMMENT_TOKEN", bot, existing)
+    if action == "doctor":
+        print("Verified both GitHub identities and synchronized gateway providers.")
+        return
+    if box not in names("sandbox"):
+        flags = [item for provider in providers for item in ("--provider", provider)]
+        call(
+            "sandbox",
+            "create",
+            "--name",
+            box,
+            "--template",
+            TEMPLATE,
+            "--detach",
+            "--no-auto-providers",
+            "--policy",
+            str(HERE / "openshell" / "policy.yaml"),
+            *flags,
+            "--",
+            "sleep",
+            "infinity",
+        )
+    else:
+        status = call("sandbox", "get", box, "--color", "never", capture=True)
+        if any(
+            "Phase:" in line and "stopped" in line.lower()
+            for line in status.splitlines()
+        ):
+            call("sandbox", "start", box)
+        attached = call("sandbox", "provider", "list", box, "-o", "json", capture=True)
+        for other in ("oss-claude-" + slug, "oss-codex-" + slug):
+            if other not in providers and json.dumps(other) in attached:
+                call("sandbox", "provider", "detach", box, other, "--wait")
+        for provider in providers:
+            if json.dumps(provider) not in attached:
+                call("sandbox", "provider", "attach", box, provider, "--wait")
+
+    def identity(field):
+        return subprocess.check_output(
+            ["git", "config", "--global", "--get", "user." + field], text=True
+        ).strip()
+
+    stop = threading.Event()
+
+    def sync():
+        nonlocal last, app
+        while not stop.wait(60):
+            try:
+                new = broker.token()
+                if new != app:
+                    provision(fork, fork, "GH_TOKEN", new, existing)
+                    app = new
+                if action == "claude" and last:
+                    new = claude_login()
+                    if new and new != last:
+                        provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", new, existing)
+                        last = new
+                if action == "codex":
+                    new, who, _ = codex_login()
+                    if who != account:
+                        sys.exit("Account changed")
+                    if new != last:
+                        provision(
+                            model, "oss-codex", "CODEX_AUTH_ACCESS_TOKEN", new, existing
+                        )
+                        last = new
+            except (
+                OSError,
+                ValueError,
+                KeyError,
+                IndexError,
+                subprocess.SubprocessError,
+                SystemExit,
+            ):
+                print(
+                    "Credential sync failed. Check Mac login, Keychain and gateway.",
+                    file=sys.stderr,
+                )
+
+    thread = threading.Thread(target=sync, daemon=True)
+    thread.start()
+    try:
+        return call(
+            "sandbox",
+            "exec",
+            "--tty",
+            box,
+            "--",
+            *(["/usr/bin/env", "SQLITE_TMPDIR=/tmp"] if action == "codex" else []),
+            "/usr/local/bin/oss-start",
+            action,
+            broker.upstream,
+            broker.fork,
+            identity("name"),
+            identity("email"),
+            account or "-",
+            claims or "{}",
+            *extra,
+            interactive=True,
+        )
+    finally:
+        stop.set()
+        thread.join(2)
+
+
+def main():
+    name = Path(sys.argv[0]).name
+    if name in ("vllm-app", "vllm-push", "vllm-gh", "vllm-token"):
+        return github.command(sys.argv[1:], name)
+    if sys.argv[1:2] == ["github"]:
+        return github.command(sys.argv[2:])
+    parser = argparse.ArgumentParser(
+        description="Local OpenShell workspaces",
+        epilog="See local-development-sandbox github --help for GitHub authentication and commands.",
+    )
+    parser.add_argument(
+        "action",
+        choices=[
+            "github",
+            "plan",
+            "doctor",
+            "build",
+            "shell",
+            "claude",
+            "codex",
+            "stop",
+        ],
+    )
+    parser.add_argument("project", nargs="?", help="Repository name under " + OWNER)
+    parser.add_argument("extra", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if args.action == "build":
+        gateway()
+        return build()
+    if args.action == "doctor" and not args.project:
+        projects = list(github.installed_projects())
+        if not projects:
+            parser.error("No public repositories selected for the GitHub App.")
+        for project in projects:
+            launch("doctor", project, [])
+        return
+    if not args.project:
+        parser.error("Specify a repository name under " + OWNER)
+    return launch(args.action, args.project, args.extra)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except HTTPError as e:
+        sys.exit(
+            f"GitHub HTTP {e.code}. Check the fork installation and commenter token."
+        )
+    except subprocess.CalledProcessError as e:
+        sys.exit(e.returncode)
+    except OSError as e:
+        sys.exit(str(e))

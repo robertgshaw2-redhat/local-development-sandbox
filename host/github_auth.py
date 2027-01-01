@@ -310,7 +310,7 @@ def bot_command(cmd, args, upstream):
         import getpass
 
         if args and args != [BOT_LOGIN]:
-            sys.exit("Usage: oss-agent-dev github bot-setup")
+            sys.exit("Usage: local-development-sandbox github bot-setup")
         if not sys.stdin.isatty():
             sys.exit("Run setup interactively in Terminal.")
         login = BOT_LOGIN
@@ -330,7 +330,7 @@ def bot_command(cmd, args, upstream):
         print("Configured upstream comments as", login)
         return
     if not BOT_CONFIG.exists():
-        sys.exit("Run oss-agent-dev github bot-setup first.")
+        sys.exit("Run local-development-sandbox github bot-setup first.")
     login = json.loads(BOT_CONFIG.read_text())["login"]
     if login != BOT_LOGIN:
         sys.exit("Unexpected bot configuration.")
@@ -344,7 +344,7 @@ def bot_command(cmd, args, upstream):
         or args[1] not in ("--body", "--body-file")
     ):
         sys.exit(
-            "Usage: oss-agent-dev github comment PR_NUMBER --body TEXT | --body-file -"
+            "Usage: local-development-sandbox github comment PR_NUMBER --body TEXT | --body-file -"
         )
     number, flag, body = args
     if flag == "--body-file":
@@ -360,7 +360,7 @@ def bot_command(cmd, args, upstream):
     print(result["html_url"])
 
 
-def command(args, name="oss-agent-dev"):
+def command(args, name="local-development-sandbox"):
     args = list(args)
     repo = None
     if name.startswith("vllm-"):
@@ -372,12 +372,12 @@ def command(args, name="oss-agent-dev"):
         args = args[2:]
     cmd = args.pop(0) if args else "help"
     if cmd in ("help", "-h", "--help"):
-        print("oss-agent-dev github keychain")
+        print("local-development-sandbox github keychain")
         print(
-            "oss-agent-dev github [-R OWNER/REPO] bot-setup | bot-check | comment PR_NUMBER --body TEXT"
+            "local-development-sandbox github [-R OWNER/REPO] bot-setup | bot-check | comment PR_NUMBER --body TEXT"
         )
         print(
-            "oss-agent-dev github [-R OWNER/REPO] repo | setup | check | gh ARGS... | token | push"
+            "local-development-sandbox github [-R OWNER/REPO] repo | setup | check | gh ARGS... | token | push"
         )
         return
     if cmd in ("bot-setup", "bot-check", "comment"):
@@ -408,7 +408,7 @@ def command(args, name="oss-agent-dev"):
     if cmd not in ("repo", "setup", "check", "gh", "token", "push") or (
         args and cmd != "gh"
     ):
-        sys.exit("See oss-agent-dev github --help")
+        sys.exit("See local-development-sandbox github --help")
     if cmd == "push":
         actual, target = origin()
         if (repo and repo != actual) or not target.startswith("https://"):
@@ -416,7 +416,7 @@ def command(args, name="oss-agent-dev"):
         branch = subprocess.check_output(
             ["git", "symbolic-ref", "--short", "HEAD"], text=True
         ).strip()
-        launcher = Path(__file__).resolve().with_name("oss-agent-dev")
+        launcher = Path(__file__).resolve().parent.parent / "local-development-sandbox"
         helper = "!" + shlex.join([str(launcher), "github", "-R", actual, "credential"])
         os.environ["GIT_TERMINAL_PROMPT"] = "0"
         os.execvp(

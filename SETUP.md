@@ -1,4 +1,4 @@
-# oss-agent-dev setup guide
+# local-development-sandbox setup guide
 
 [Back to the quick start](README.md)
 
@@ -26,7 +26,7 @@ If you have no Podman machine, run `podman machine init`. Start a stopped machin
 
 ### Start the local gateway
 
-From the repository root, run this **once on a fresh installation**. The [LaunchAgent template](gateway/launchagent.plist.template) starts the gateway at login. The commands below create the private state directory, generate mutual TLS credentials and register the local endpoint.
+From the repository root, run this **once on a fresh installation**. The [LaunchAgent template](openshell/gateway/launchagent.plist.template) starts the gateway at login. The commands below create the private state directory, generate mutual TLS credentials and register the local endpoint.
 
 ```sh
 state="$HOME/.local/state/dev-local"
@@ -34,7 +34,7 @@ job="$HOME/Library/LaunchAgents/local.dev-local.openshell.plist"
 mkdir -p "$HOME/Library/LaunchAgents"
 mkdir -p -m 700 "$state"
 openshell-gateway generate-certs --output-dir "$state/tls"
-sed "s|@HOME@|$HOME|g" gateway/launchagent.plist.template > "$job"
+sed "s|@HOME@|$HOME|g" openshell/gateway/launchagent.plist.template > "$job"
 plutil -lint "$job"
 launchctl bootstrap "gui/$(id -u)" "$job"
 OPENSHELL_LOCAL_TLS_DIR="$state/tls" openshell gateway add https://127.0.0.1:8080 --local --name dev-local
@@ -45,22 +45,22 @@ If startup fails, check `$state/gateway.log`. A gateway renamed from an earlier 
 
 ### Install the launcher
 
-From the repository root on a fresh checkout, run the following commands. The installer links `oss-agent-dev` into `~/.local/bin` and leaves existing files in place. Skip `make install` if the link already points here.
+From the repository root on a fresh checkout, run the following commands. The installer links both `local-development-sandbox` and `lds` into `~/.local/bin` and leaves existing files in place. Run it again to add the alias. Existing Git credential helpers can still use the old `oss-agent-dev` path. Configuration and Keychain names are unchanged.
 
 ```sh
 make test
-make install
+make install-cli
 ```
 
-`oss-agent-dev plan` queries GitHub for the repository and its parent without changing the gateway. The first launch or `oss-agent-dev doctor` builds the [image](Containerfile) and registers the OpenShell template. The image includes Go, Python, Node.js and build tools. CUDA and vLLM dependencies require separate setup. The [network policy](policy.yaml) and provider profiles may need additional routes for dependency downloads.
+`local-development-sandbox plan` queries GitHub for the repository and its parent without changing the gateway. The first launch or `local-development-sandbox doctor` builds the [image](sandbox/Containerfile) and registers the OpenShell template. The image includes Go, Python, Node.js and build tools. CUDA and vLLM dependencies require separate setup. The [network policy](openshell/policy.yaml) and provider profiles may need additional routes for dependency downloads.
 
 ## GitHub architecture and profile setup
 
-Copy [github.example.json](github.example.json) once, then edit the local copy. Set `fork_owner` to your GitHub login and `commenter` to a separate machine account. Older configurations may omit or remove the ignored `upstreams` field. The Keychain service identifies the signing key. Keep the existing service name if you already imported a key.
+Copy [github.example.json](host/github.example.json) once, then edit the local copy. Set `fork_owner` to your GitHub login and `commenter` to a separate machine account. Older configurations may omit or remove the ignored `upstreams` field. The Keychain service identifies the signing key. Keep the existing service name if you already imported a key.
 
 ```sh
 mkdir -p ~/.config/oss-agent-dev
-cp -n github.example.json ~/.config/oss-agent-dev/github.json
+cp -n host/github.example.json ~/.config/oss-agent-dev/github.json
 vi ~/.config/oss-agent-dev/github.json
 ```
 
@@ -78,17 +78,17 @@ The launcher uses Keychain to sign GitHub App requests and retrieve the commente
 After setting up the App and comment account below, select the repository in the App installation. Use the repository name under `fork_owner` with its exact GitHub spelling. If the App already has access, skip the first command.
 
 ```sh
-oss-agent-dev github -R YOUR_LOGIN/my-fork setup
-oss-agent-dev plan my-fork
-oss-agent-dev doctor my-fork
-oss-agent-dev codex my-fork
+local-development-sandbox github -R YOUR_LOGIN/my-fork setup
+local-development-sandbox plan my-fork
+local-development-sandbox doctor my-fork
+local-development-sandbox codex my-fork
 ```
 
 The launcher checks App access and reads GitHub’s immediate fork parent, even for renamed forks. It clones and targets comments at that parent. For a public repository you created, both remotes point to your repository. Pushes always use `origin`.
 
-The launcher generates [fork](profiles/fork.yaml) and [comment](profiles/comment.yaml) profiles on demand. Adding a project requires no config edit or image rebuild. If a saved gateway profile points elsewhere, the launcher stops so you can review the routes and persistent clone. Removing App access leaves existing sandbox data in place. You can still run `oss-agent-dev stop PROJECT` offline from GitHub.
+The launcher generates [fork](openshell/profiles/fork.yaml) and [comment](openshell/profiles/comment.yaml) profiles on demand. Adding a project requires no config edit or image rebuild. If a saved gateway profile points elsewhere, the launcher stops so you can review the routes and persistent clone. Removing App access leaves existing sandbox data in place. You can still run `local-development-sandbox stop PROJECT` offline from GitHub.
 
-Run `oss-agent-dev github --help` for host commands. In a checkout with a personal fork as `origin`, use `oss-agent-dev github setup` to select repositories and `oss-agent-dev github check` to verify the fork token. Use `-R OWNER/REPO` before the subcommand to select a different fork.
+Run `local-development-sandbox github --help` for host commands. In a checkout with a personal fork as `origin`, use `local-development-sandbox github setup` to select repositories and `local-development-sandbox github check` to verify the fork token. Use `-R OWNER/REPO` before the subcommand to select a different fork.
 
 ### 1. Give the GitHub App access to the forks
 
@@ -104,37 +104,37 @@ mkdir -p -m 700 "$cfg"
 printf '%s\n' '{"id":123456,"slug":"your-app-slug"}' > "$cfg/app.json"
 mv "$HOME/Downloads/your-app.private-key.pem" "$cfg/private-key.pem"
 chmod 600 "$cfg/private-key.pem"
-oss-agent-dev github keychain
+local-development-sandbox github keychain
 ```
 
-The helper verifies signing before removing the PEM file. Check each installation with `oss-agent-dev github -R YOUR_LOGIN/vllm check` and `oss-agent-dev github -R YOUR_LOGIN/llm-d-router check`. Replace `check` with `setup` to open GitHub's installation settings.
+The helper verifies signing before removing the PEM file. Check each installation with `local-development-sandbox github -R YOUR_LOGIN/vllm check` and `local-development-sandbox github -R YOUR_LOGIN/llm-d-router check`. Replace `check` with `setup` to open GitHub's installation settings.
 
 ### 2. Configure the upstream commenter
 
 Sign in to GitHub as the separate machine account specified by `commenter`. Keep it out of privileged roles on all upstream repositories. Create an [expiring classic personal access token](https://github.com/settings/tokens/new) with only `public_repo`. Enter it at the hidden prompt on your local machine.
 
 ```sh
-oss-agent-dev github -R YOUR_LOGIN/vllm bot-setup
-oss-agent-dev github -R YOUR_LOGIN/vllm bot-check
+local-development-sandbox github -R YOUR_LOGIN/vllm bot-setup
+local-development-sandbox github -R YOUR_LOGIN/vllm bot-check
 make doctor
 ```
 
-Host bot commands use the current checkout’s origin unless you specify `-R`. Use `oss-agent-dev doctor PROJECT` to verify both GitHub identities and sync credentials to the local gateway for one project. Running `make doctor` or `oss-agent-dev doctor` without a project uses a host-only metadata token to list the App’s selected repositories and checks every public one. It does not post comments.
+Host bot commands use the current checkout’s origin unless you specify `-R`. Use `local-development-sandbox doctor PROJECT` to verify both GitHub identities and sync credentials to the local gateway for one project. Running `make doctor` or `local-development-sandbox doctor` without a project uses a host-only metadata token to list the App’s selected repositories and checks every public one. It does not post comments.
 
 **Publication boundary:** The PAT itself has broader access than commenting. The sandbox helper checks the PR number before posting, but GitHub uses the same endpoint for issue and PR comments. The gateway route permits both. An attached sandbox can publish without another approval prompt. Stopping it does not revoke the credentials.
 
 ### 3. Work inside the sandbox
 
-If you installed an earlier image, run `oss-agent-dev build` before creating new sandboxes. Existing containers keep their original commands until recreated.
+If you installed an earlier image, run `local-development-sandbox build` before creating new sandboxes. Existing containers keep the `oss-agent-dev` command until recreated.
 
-Run `oss-agent-dev shell vllm` on your local machine to enter the workspace without a model provider. Inside the shell, inspect the remotes and start a branch.
+Run `local-development-sandbox shell vllm` on your local machine to enter the workspace without a model provider. Inside the shell, inspect the remotes and start a branch.
 
 ```sh
 git remote -v
 git switch -c my-change
 ```
 
-After committing, use `git push -u origin HEAD` to publish to the fork. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `oss-agent-dev github comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
+After committing, use `git push -u origin HEAD` to publish to the fork. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `local-development-sandbox github comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
 
 ## Upgrading from the first sandbox image
 
@@ -147,12 +147,12 @@ To inspect an old workspace, run `openshell -g dev-local sandbox connect oss-PRO
 Sign in to Claude Code on your Mac, then launch the project.
 
 ```sh
-oss-agent-dev claude vllm
+local-development-sandbox claude vllm
 ```
 
-The launcher reads `Claude Code-credentials` from macOS Keychain and syncs only the access token at launch and when it changes during a session. If it expires, open `claude` locally to renew it and relaunch. If the Keychain item is missing and the project has no provider, paste a token from `claude setup-token` into the hidden prompt. The gateway retains the [Claude provider](profiles/claude.yaml) for subsequent launches. Keep the token out of shell arguments, chat and Git.
+The launcher reads `Claude Code-credentials` from macOS Keychain and syncs only the access token at launch and when it changes during a session. If it expires, open `claude` locally to renew it and relaunch. If the Keychain item is missing and the project has no provider, paste a token from `claude setup-token` into the hidden prompt. The gateway retains the [Claude provider](openshell/profiles/claude.yaml) for subsequent launches. Keep the token out of shell arguments, chat and Git.
 
-Use `oss-agent-dev claude llm-d-router` for the router. Exit Claude Code, then run `oss-agent-dev stop vllm` or `oss-agent-dev stop llm-d-router` to stop the sandbox and preserve the clone.
+Use `local-development-sandbox claude llm-d-router` for the router. Exit Claude Code, then run `local-development-sandbox stop vllm` or `local-development-sandbox stop llm-d-router` to stop the sandbox and preserve the clone.
 
 ## Launch Codex
 
@@ -160,17 +160,17 @@ Sign in with ChatGPT using the Codex CLI **on your local machine**. If `codex lo
 
 ```sh
 codex login
-oss-agent-dev codex vllm
+local-development-sandbox codex vllm
 ```
 
-Use `oss-agent-dev codex llm-d-router` for the router. The launcher reads `~/.codex/auth.json` and sends the access token to the [Codex provider](profiles/codex.yaml). The refresh token stays on your local machine. While attached, the launcher checks every minute for a newer local access token for the same account. If the login expires, sign in again locally and relaunch.
+Use `local-development-sandbox codex llm-d-router` for the router. The launcher reads `~/.codex/auth.json` and sends the access token to the [Codex provider](openshell/profiles/codex.yaml). The refresh token stays on your local machine. While attached, the launcher checks every minute for a newer local access token for the same account. If the login expires, sign in again locally and relaunch.
 
 The launcher defaults to `--approve-for-me`. Codex starts with workspace-write permissions. OpenShell blocks nested Bubblewrap namespaces, so a command may fail initially and require an automatically reviewed retry. A reviewer can deny that retry. OpenShell policy still applies. Explicit CLI sandbox or approval flags override the default.
 
-The launcher uses `--no-daemon` to keep model requests on the installed executable. The daemon runs a copy under the writable Codex home, outside the [provider’s binary allowlist](profiles/codex.yaml). SQLite uses `/tmp` for temporary files during database migrations.
+The launcher uses `--no-daemon` to keep model requests on the installed executable. The daemon runs a copy under the writable Codex home, outside the [provider’s binary allowlist](openshell/profiles/codex.yaml). SQLite uses `/tmp` for temporary files during database migrations.
 
-Exit Codex, then run `oss-agent-dev stop vllm` or `oss-agent-dev stop llm-d-router`. The next launch reuses your workspace.
+Exit Codex, then run `local-development-sandbox stop vllm` or `local-development-sandbox stop llm-d-router`. The next launch reuses your workspace.
 
 ---
 
-The [Codex adapter](prepare_auth.py) and Codex endpoint definitions derive from OpenShell 0.1.15 under the [Apache 2.0 license](LICENSE.openshell).
+The [Codex adapter](sandbox/prepare_auth.py) and Codex endpoint definitions derive from OpenShell 0.1.15 under the [Apache 2.0 license](LICENSE.openshell).
