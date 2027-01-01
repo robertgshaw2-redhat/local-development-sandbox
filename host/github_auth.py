@@ -154,7 +154,7 @@ def encode(b):
 
 def jwt_token():
     if not marker.exists() or not meta.exists():
-        sys.exit("Configure the App key in SETUP.md and run make doctor.")
+        sys.exit("Configure the App key in install/README.md and run make -C install doctor.")
     now = int(time.time())
     claims = dict(iat=now - 60, exp=now + 540, iss=json.loads(meta.read_text())["id"])
     body = (
@@ -252,7 +252,7 @@ def bot_token(upstream, *, initialize=False):
     value = keychain(None, BOT_SERVICE, BOT_LOGIN.encode())
     if value is None:
         if not initialize or not sys.stdin.isatty():
-            sys.exit("Run make doctor interactively to configure the comment bot.")
+            sys.exit("Run make -C install doctor interactively to configure the comment bot.")
         value = getpass.getpass(f"Classic PAT for {BOT_LOGIN} (public_repo only): ").strip().encode()
         if not value.startswith(b"ghp_"):
             sys.exit("Expected a classic PAT.")
