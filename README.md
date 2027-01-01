@@ -35,13 +35,13 @@ lds stop "$REPO_NAME" --instance feature-a # after exiting Codex, keeps the clon
 local-development-sandbox/
 ├── README.md                         Quick start and everyday commands
 ├── local-development-sandbox         Mac launcher, also installed as lds
+├── github_auth.py                    GitHub configuration and authentication
 ├── install/                          One-time setup for your Mac
 │   ├── Makefile                      Install, check access and run tests
 │   ├── README.md                     Mac setup and GitHub configuration
 │   ├── gateway.py                    Install the local OpenShell gateway
 │   ├── github.example.json           Sample GitHub account settings
 │   └── launchagent.plist.template    Start the gateway at login
-├── github/                           GitHub App and comment bot authentication
 ├── openshell/                        Sandbox policy and provider profiles
 ├── sandbox/                          Container image, startup and agent helpers
 └── tests/                            Installer, launcher and sandbox tests

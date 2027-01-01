@@ -43,8 +43,7 @@ class Tests(unittest.TestCase):
         modules = patch.dict(sys.modules)
         modules.start()
         self.addCleanup(modules.stop)
-        for module in ("github", "github.config", "github.auth"):
-            sys.modules.pop(module, None)
+        sys.modules.pop("github_auth", None)
         self.g = runpy.run_path(str(ROOT / "local-development-sandbox"))["main"].__globals__
 
     def test_invalid_accounts(self):

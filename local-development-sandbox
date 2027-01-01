@@ -18,7 +18,7 @@ from urllib.error import HTTPError
 HERE = Path(__file__).resolve().parent
 # Isolated Python (-I) omits the launcher directory from the import path.
 sys.path.insert(0, str(HERE))
-from github import auth as github  # noqa: E402
+import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
 VERSION = "5"
