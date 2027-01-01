@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "openshell/gateway/install.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "install/gateway.py"
 
 
 class GatewayTests(unittest.TestCase):

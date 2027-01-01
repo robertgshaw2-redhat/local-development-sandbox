@@ -2,7 +2,7 @@
 
 Run these commands on an Apple silicon Mac from the root of this checkout. Keep the checkout in place because `lds` links to it.
 
-Already set up? [Add a project](#add-a-project) or [launch an agent](README.md#quick-start).
+Already set up? [Add a project](#add-a-project) or [launch an agent](../README.md#quick-start).
 
 ## 1. Install the tools
 
@@ -121,7 +121,7 @@ Sign in with `claude` on your Mac. If the launcher prompts for a token, use `cla
 lds claude "$REPO_NAME" --instance main
 ```
 
-If either login expires, sign in again on your Mac and relaunch. See [Manage instances](README.md#manage-instances) for parallel work and stopping sandboxes.
+If either login expires, sign in again on your Mac and relaunch. See [Manage instances](../README.md#manage-instances) for parallel work and stopping sandboxes.
 
 ## Add a project
 
@@ -145,4 +145,4 @@ For forks, the sandbox clones the parent and pushes to your fork. For original r
 
 ---
 
-The [Codex adapter](sandbox/prepare_auth.py) and Codex endpoint definitions derive from OpenShell 0.1.15 under the [Apache 2.0 license](LICENSE.openshell).
+The [Codex adapter](../sandbox/prepare_auth.py) and Codex endpoint definitions derive from OpenShell 0.1.15 under the [Apache 2.0 license](../LICENSE.openshell).

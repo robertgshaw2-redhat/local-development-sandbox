@@ -7,7 +7,7 @@ test:
 	bash -n sandbox/start.sh
 
 install-gateway:
-	python3 -I openshell/gateway/install.py
+	python3 -I install/gateway.py
 
 install-cli:
 	mkdir -p "$(BINDIR)"

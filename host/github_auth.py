@@ -154,7 +154,7 @@ def encode(b):
 
 def jwt_token():
     if not marker.exists() or not meta.exists():
-        sys.exit("Configure the App key in SETUP.md and run make doctor.")
+        sys.exit("Configure the App key in install/README.md and run make doctor.")
     now = int(time.time())
     claims = dict(iat=now - 60, exp=now + 540, iss=json.loads(meta.read_text())["id"])
     body = (
