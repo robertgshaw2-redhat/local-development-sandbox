@@ -50,3 +50,5 @@ local-development-sandbox/
 ## Development
 
 Run `make -C install test` from the repository root. After changing the sandbox image, run `lds build` before creating new sandboxes.
+
+Set `VERSION` in `local-development-sandbox` to a semantic version such as `0.1.0`. The launcher tags the image `v0.1.0` and registers the OpenShell template `lds-dev-v0-1-0`.

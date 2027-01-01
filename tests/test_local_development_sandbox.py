@@ -319,10 +319,10 @@ class Tests(unittest.TestCase):
         self.g.update(names=lambda *args: templates, register_profiles=Mock(), call=create)
         with patch("subprocess.run"):
             self.g["build"]()
-            templates.append("lds-dev-v5")
+            templates.append("lds-dev-v0-1-0")
             self.g["build"]()
         create.assert_called_once_with(
-            "sandbox", "template", "create", "lds-dev-v5", "--image", self.g["IMAGE"]
+            "sandbox", "template", "create", "lds-dev-v0-1-0", "--image", "localhost/oss-development:v0.1.0"
         )
 
     def test_launch(self):
@@ -341,7 +341,7 @@ class Tests(unittest.TestCase):
             call=call,
             gateway=lambda: None,
             register_profiles=lambda projects: None,
-            names=lambda *k: ["lds-dev-v5", "lds-vllm-main"],
+            names=lambda *k: ["lds-dev-v0-1-0", "lds-vllm-main"],
             codex_login=lambda: ("sample-access", "abc", "{}"),
         )
         with (
@@ -359,7 +359,7 @@ class Tests(unittest.TestCase):
             self.g["launch"]("codex", "vllm", [], "feature-a")
             box = self.g["sandbox_name"]("vllm", "feature-a")
             self.assertEqual(events[-2][:4], ("sandbox", "create", "--name", box))
-            self.assertEqual(events[-2][4:6], ("--template", "lds-dev-v5"))
+            self.assertEqual(events[-2][4:6], ("--template", "lds-dev-v0-1-0"))
             self.assertEqual(events[-1][:4], ("sandbox", "exec", "--tty", box))
             self.g["launch"]("shell", "llm-d-router", [], "main")
         self.assertIn(("sandbox", "start", "lds-vllm-main"), events)
