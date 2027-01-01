@@ -6,6 +6,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends gh ripgrep pyth
 RUN npm install --global --prefix /usr @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0 \
     && install -m755 /usr/bin/claude /usr/local/bin/claude \
     && claude --version && codex --version
+# OpenShell selects the bot profile by executable path.
+RUN install -D /usr/bin/gh /usr/local/lib/comment/gh
 COPY --chmod=755 client.py /usr/local/bin/local-development-sandbox
 RUN ln -s local-development-sandbox /usr/local/bin/lds
 COPY --chmod=755 start.sh /usr/local/bin/oss-start

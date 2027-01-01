@@ -100,14 +100,16 @@ class Tests(unittest.TestCase):
                 [f"/repos/sample-dev/{repo}/pulls"],
             )
             self.assertNotIn("operation_type: mutation", profile)
-        self.assertIn("/vllm-project/vllm/issues/", (self.home / "comment-vllm.yaml").read_text())
+        self.assertIn("/vllm-project/vllm/issues/", (self.home / "ghcomment-vllm.yaml").read_text())
 
     def test_doctor_installation(self):
         gh = self.g["github"]
         gh.jwt_token = Mock(return_value="jwt")
-        gh.api = Mock(side_effect=[
+        gh.app_api = Mock(side_effect=[
             {"id": 1, "repository_selection": "selected"},
             {"token": "metadata"},
+        ])
+        gh.api = Mock(side_effect=[
             {"total_count": 101, "repositories": [
                 {"full_name": "sample-dev/one", "private": False},
                 {"full_name": "sample-dev/private", "private": True}]},
@@ -118,7 +120,7 @@ class Tests(unittest.TestCase):
         with patch.object(sys, "argv", ["local-development-sandbox", "doctor"]):
             self.g["main"]()
         self.assertEqual([c.args[1] for c in launch.call_args_list], ["one", "two"])
-        self.assertEqual(gh.api.call_args_list[1].args[2], {"permissions": {"metadata": "read"}})
+        self.assertEqual(gh.app_api.call_args_list[1].args[2], {"permissions": {"metadata": "read"}})
 
     def test_invalid_projects(self):
         gh = self.g["github"]
@@ -191,7 +193,7 @@ class Tests(unittest.TestCase):
         self.g["call"] = call
         self.g["register_profiles"](broker)
         self.g["register_profiles"](broker)
-        self.assertCountEqual(imported, ["prfork-vllm.yaml", "comment-vllm.yaml"])
+        self.assertCountEqual(imported, ["prfork-vllm.yaml", "ghcomment-vllm.yaml"])
         installed[0]["endpoints"] = []
         with self.assertRaisesRegex(SystemExit, "routes differ"):
             self.g["register_profiles"](broker)
@@ -212,44 +214,70 @@ class Tests(unittest.TestCase):
             )
             self.assertIn(
                 "/" + up + "/issues/*/comments",
-                (self.home / f"comment-{project}.yaml").read_text(),
+                (self.home / f"ghcomment-{project}.yaml").read_text(),
             )
 
-    def test_github_setup(self):
-        main = runpy.run_path(str(ROOT / "setup" / "github"))["main"]
+    def test_doctor_imports_key_once(self):
         gh = self.g["github"]
-        repo = "sample-dev/llm-d-router"
-        with patch.object(gh, "migrate") as migrate:
-            main(["keychain"])
+        gh.root.mkdir(parents=True)
+        gh.key.touch()
+        self.g["launch"] = Mock()
+        with patch.object(sys, "argv", ["lds", "doctor", "repo"]), patch.object(gh, "migrate") as migrate:
+            self.g["main"]()
+            gh.marker.touch()
+            self.g["main"]()
             migrate.assert_called_once_with()
+
+    def test_app_jwt(self):
+        gh = self.g["github"]
+        with patch("urllib.request.urlopen") as fetch:
+            fetch.return_value.__enter__.return_value.read.return_value = b'{"token":"test"}'
+            data = {"repositories": ["repo"]}
+            gh.app_api("app/installations/1/access_tokens", "jwt", data)
+            request = fetch.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer jwt")
+            self.assertEqual(json.loads(request.data), data)
+
+    def test_gh_api(self):
+        gh = self.g["github"]
+        with patch.dict(os.environ, GITHUB_TOKEN="personal", GH_DEBUG="api"), patch("subprocess.run") as run:
+            run.return_value = Mock(returncode=0, stdout='{"token":"result"}')
+            gh.api("repos/sample-dev/repo", "app-access")
+            args, kwargs = run.call_args
+            self.assertEqual(args[0][:4], ["gh", "api", "--hostname", "github.com"])
+            self.assertNotIn("app-access", str(args))
+            self.assertEqual(kwargs["env"]["GH_TOKEN"], "app-access")
+            self.assertNotIn("GITHUB_TOKEN", kwargs["env"])
+            self.assertNotIn("GH_DEBUG", kwargs["env"])
+            for scope in ("public_repo", "repo", "public_repo, gist", ""):
+                run.return_value.stdout = f'HTTP/2.0 200 OK\nx-oauth-scopes: {scope}\n\n{{}}'
+                if scope == "public_repo":
+                    self.assertEqual(gh.api("user", "bot", check_scope=True), {})
+                else:
+                    with self.assertRaises(SystemExit):
+                        gh.api("user", "bot", check_scope=True)
+
+    def test_doctor_checks_bot_before_saving(self):
+        gh = self.g["github"]
         with (
-            patch.object(gh, "token", return_value="test") as issue,
-            patch.object(gh, "setup") as setup,
-            patch("subprocess.run", return_value=Mock(
-                returncode=0, stdout="git@github.com:" + repo + ".git\n"
-            )),
+            patch.object(gh, "keychain", side_effect=[None, None, b"ghp_test"]) as store,
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch("getpass.getpass", return_value="ghp_test") as prompt,
+            patch.object(gh, "api", side_effect=[
+                {"login": gh.BOT_LOGIN}, {"permissions": dict(
+                    pull=True, push=False, admin=False, maintain=False, triage=False
+                )},
+            ]),
         ):
-            main(["-R", repo, "setup"])
-            setup.assert_called_once_with(repo)
-            issue.assert_called_once_with(repo)
-            main(["check"])
-            issue.assert_called_with(repo)
             with self.assertRaises(SystemExit):
-                main(["-R", "other/llm-d-router", "check"])
-            self.assertEqual(issue.call_count, 2)
-        self.mock_repos()
-        with patch.object(gh, "bot_command") as bot:
-            for action in ("bot-setup", "bot-check"):
-                main(["-R", repo, action])
-                bot.assert_called_with(action, "llm-d/llm-d-router")
+                gh.bot_token("org/repo")
+            prompt.assert_not_called()
+            self.assertEqual(gh.bot_token("org/repo", initialize=True), b"ghp_test")
+            store.assert_called_with(b"ghp_test", gh.BOT_SERVICE, gh.BOT_LOGIN.encode())
 
     def test_removed_commands(self):
-        setup = runpy.run_path(str(ROOT / "setup" / "github"))["main"]
         client = runpy.run_path(str(ROOT / "sandbox" / "client.py"))["main"]
         with patch("sys.stderr"):
-            for command in ("push", "gh", "comment", "credential", "token", "repo"):
-                with self.assertRaises(SystemExit):
-                    setup([command])
             with patch.object(sys, "argv", ["lds", "github"]), self.assertRaises(SystemExit):
                 self.g["main"]()
             for command in ("gh", "push", "comment"):
@@ -404,20 +432,23 @@ class Tests(unittest.TestCase):
                 OSS_UPSTREAM="llm-d/llm-d-router",
                 OSS_COMMENT_TOKEN="placeholder",
             ),
-            patch("subprocess.check_output") as curl,
+            patch("subprocess.check_output") as request,
         ):
-            curl.side_effect = [
+            request.side_effect = [
                 b'{"base":{"repo":{"full_name":"llm-d/llm-d-router"}},"number":2}',
                 b'{"html_url":"simulated"}',
             ]
             main(["comment", "2", "--body", "sample"])
             self.assertEqual(
-                curl.call_args.args[0][-1],
-                "https://api.github.com/repos/llm-d/llm-d-router/issues/2/comments",
+                request.call_args.args[0][4],
+                "repos/llm-d/llm-d-router/issues/2/comments",
             )
             with self.assertRaises(SystemExit):
                 main(["comment", "../other", "--body", "x"])
-            self.assertEqual(curl.call_count, 2)
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(request.call_args.args[0][0], "/usr/local/lib/comment/gh")
+            self.assertEqual(request.call_args.kwargs["env"]["GH_TOKEN"], "placeholder")
+            self.assertEqual(json.loads(request.call_args.kwargs["input"]), {"body": "sample"})
 
 
 if __name__ == "__main__":

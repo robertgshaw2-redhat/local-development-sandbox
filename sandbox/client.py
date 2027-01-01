@@ -29,22 +29,15 @@ def main(args):
     target = os.environ["OSS_UPSTREAM"]
 
     def call(path, data=None):
-        cmd = [
-            "/usr/bin/curl",
-            "-q",
-            "-fsS",
-            "--max-time",
-            "45",
-            "-H",
-            "Authorization: Bearer " + os.environ["OSS_COMMENT_TOKEN"],
-        ]
+        cmd = ["/usr/local/lib/comment/gh", "api", "--hostname", "github.com",
+               "repos/" + target + path]
         if data:
-            cmd += ["--json", "@-"]
-        return json.loads(
-            subprocess.check_output(
-                cmd + ["https://api.github.com/repos/" + target + path], input=data
-            )
-        )
+            cmd += ["--method", "POST", "--input", "-"]
+        env = {"HOME": "/var/empty", "GH_TOKEN": os.environ["OSS_COMMENT_TOKEN"], "GH_PROMPT_DISABLED": "1",
+               "GH_NO_UPDATE_NOTIFIER": "1"}
+        if "SSL_CERT_FILE" in os.environ:
+            env["SSL_CERT_FILE"] = os.environ["SSL_CERT_FILE"]
+        return json.loads(subprocess.check_output(cmd, input=data, env=env, timeout=45))
 
     pr = call("/pulls/" + args[1])
     if pr["base"]["repo"]["full_name"] != target or pr["number"] != int(args[1]):

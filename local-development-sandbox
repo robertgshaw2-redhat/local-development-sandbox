@@ -41,8 +41,8 @@ class Broker:
             self.expiry = time.monotonic() + 3000
         return self.cached
 
-    def bot(self):
-        return github.bot_token(self.upstream)
+    def bot(self, *, initialize=False):
+        return github.bot_token(self.upstream, initialize=initialize)
 
 
 def gateway():
@@ -116,8 +116,8 @@ def render_profiles(directory, broker=None):
                 )
             text = text.replace("{{FORK}}", broker.fork)
             text = text.replace("{{UPSTREAM}}", broker.upstream)
-            # Use a new ID so existing gateways import the PR creation rule.
-            kind = "prfork" if profile.stem == "fork" else profile.stem
+            # Version profile IDs when gateway routes or binary allowlists change.
+            kind = "prfork" if profile.stem == "fork" else "ghcomment"
             (directory / f"{kind}-{slug}.yaml").write_text(text)
 
 
@@ -131,7 +131,7 @@ def register_profiles(broker=None):
             source = profile.read_text()
             profile_id = "oss-" + profile.stem
             if profile_id in installed:
-                if profile.stem.startswith(("prfork-", "comment-")):
+                if profile.stem.startswith(("prfork-", "ghcomment-")):
                     paths = {
                         rule["allow"]["path"]
                         for endpoint in installed[profile_id]["endpoints"]
@@ -228,7 +228,7 @@ def launch(action, project, extra, instance):
     slug = project_id(repo)
     box = sandbox_name(repo, instance) if instance else None
     fork = "oss-prfork-" + slug
-    comment = "oss-comment-" + slug
+    comment = "oss-ghcomment-" + slug
     model = "oss-" + action + "-" + slug
     print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
     if action == "plan":
@@ -268,7 +268,7 @@ def launch(action, project, extra, instance):
                     sys.exit("Expected a Claude subscription token.")
                 provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", secret, existing)
             providers.append(model)
-        bot = broker.bot().decode("ascii")
+        bot = broker.bot(initialize=action == "doctor").decode("ascii")
         app = broker.token()
         provision(fork, fork, "GH_TOKEN", app, existing)
         provision(comment, comment, "OSS_COMMENT_TOKEN", bot, existing)
@@ -301,7 +301,7 @@ def launch(action, project, extra, instance):
             ):
                 call("sandbox", "start", box)
             attached = call("sandbox", "provider", "list", box, "-o", "json", capture=True)
-            for other in ("oss-fork-" + slug, "oss-claude-" + slug, "oss-codex-" + slug):
+            for other in ("oss-fork-" + slug, "oss-comment-" + slug, "oss-claude-" + slug, "oss-codex-" + slug):
                 if other not in providers and json.dumps(other) in attached:
                     call("sandbox", "provider", "detach", box, other, "--wait")
             for provider in providers:
@@ -401,6 +401,8 @@ def main():
     if args.action == "build":
         gateway()
         return build()
+    if args.action == "doctor" and github.key.exists() and not github.marker.exists():
+        github.migrate()
     if args.action == "doctor" and not args.project:
         projects = list(github.installed_projects())
         if not projects:
@@ -417,9 +419,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except HTTPError as e:
-        sys.exit(
-            f"GitHub HTTP {e.code}. Check the fork installation and commenter token."
-        )
+        sys.exit(f"GitHub HTTP {e.code}. Check the App installation and repository selection.")
     except subprocess.CalledProcessError as e:
         sys.exit(e.returncode)
     except OSError as e:
