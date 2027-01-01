@@ -4,9 +4,7 @@ Run Claude Code or Codex on your Mac in a persistent OpenShell sandbox. Each nam
 
 ## Quick start
 
-1. [Install OpenShell, Podman and the launcher](SETUP.md#install-openshell).
-2. [Configure the GitHub App and comment bot](SETUP.md#github-architecture-and-profile-setup). Run `make doctor` to verify access.
-3. Sign in locally to [Codex](SETUP.md#launch-codex) or [Claude Code](SETUP.md#launch-claude-code).
+[Set up your Mac](SETUP.md) once, including GitHub access and your agent login.
 
 Set `REPO_NAME` in each terminal on your Mac, then launch either agent.
 
