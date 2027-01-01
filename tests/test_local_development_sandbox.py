@@ -215,60 +215,46 @@ class Tests(unittest.TestCase):
                 (self.home / f"comment-{project}.yaml").read_text(),
             )
 
-    def test_github_commands(self):
+    def test_github_setup(self):
+        main = runpy.run_path(str(ROOT / "setup" / "github"))["main"]
         gh = self.g["github"]
         repo = "sample-dev/llm-d-router"
+        with patch.object(gh, "migrate") as migrate:
+            main(["keychain"])
+            migrate.assert_called_once_with()
         with (
             patch.object(gh, "token", return_value="test") as issue,
             patch.object(gh, "setup") as setup,
+            patch("subprocess.run", return_value=Mock(
+                returncode=0, stdout="git@github.com:" + repo + ".git\n"
+            )),
         ):
-            with patch.object(
-                sys, "argv", ["local-development-sandbox", "github", "-R", repo, "setup"]
-            ):
-                self.g["main"]()
+            main(["-R", repo, "setup"])
             setup.assert_called_once_with(repo)
             issue.assert_called_once_with(repo)
+            main(["check"])
+            issue.assert_called_with(repo)
             with self.assertRaises(SystemExit):
-                gh.command(["-R", "other/llm-d-router", "check"])
-            issue.assert_called_once()
+                main(["-R", "other/llm-d-router", "check"])
+            self.assertEqual(issue.call_count, 2)
         self.mock_repos()
         with patch.object(gh, "bot_command") as bot:
-            gh.command(["-R", repo, "bot-check"])
-            bot.assert_called_once_with("bot-check", [], "llm-d/llm-d-router")
+            for action in ("bot-setup", "bot-check"):
+                main(["-R", repo, action])
+                bot.assert_called_with(action, "llm-d/llm-d-router")
 
-    def test_fork_credentials(self):
-        gh = self.g["github"]
-        fork = "sample-dev/vllm"
-        with (
-            patch.object(
-                gh, "origin", return_value=(fork, "https://github.com/" + fork + ".git")
-            ),
-            patch("subprocess.check_output", return_value="example"),
-            patch("os.execvp", side_effect=SystemExit) as execute,
-            patch.dict(os.environ),
-        ):
-            with self.assertRaises(SystemExit):
-                gh.command(["push"])
-            self.assertTrue(
-                any(
-                    "local-development-sandbox github -R sample-dev/vllm credential" in arg
-                    for arg in execute.call_args.args[1]
-                )
-            )
-        import io
-
-        with (
-            patch.object(
-                sys,
-                "stdin",
-                io.StringIO("protocol=https\nhost=github.com\npath=other/vllm.git\n"),
-            ),
-            patch.object(sys, "stdout", io.StringIO()) as out,
-            patch.object(gh, "token") as token,
-        ):
-            gh.command(["-R", fork, "credential", "get"])
-            token.assert_not_called()
-            self.assertEqual(out.getvalue(), "quit=true\n")
+    def test_removed_commands(self):
+        setup = runpy.run_path(str(ROOT / "setup" / "github"))["main"]
+        client = runpy.run_path(str(ROOT / "sandbox" / "client.py"))["main"]
+        with patch("sys.stderr"):
+            for command in ("push", "gh", "comment", "credential", "token", "repo"):
+                with self.assertRaises(SystemExit):
+                    setup([command])
+            with patch.object(sys, "argv", ["lds", "github"]), self.assertRaises(SystemExit):
+                self.g["main"]()
+            for command in ("gh", "push", "comment"):
+                with self.assertRaises(SystemExit):
+                    client(["github", command])
 
     def test_host(self):
         with (
@@ -311,7 +297,7 @@ class Tests(unittest.TestCase):
             call=call,
             gateway=lambda: None,
             register_profiles=lambda projects: None,
-            names=lambda *k: ["oss-dev-v4", "lds-vllm-main"],
+            names=lambda *k: ["oss-dev-v5", "lds-vllm-main"],
             codex_login=lambda: ("sample-access", "abc", "{}"),
         )
         with (
@@ -424,13 +410,13 @@ class Tests(unittest.TestCase):
                 b'{"base":{"repo":{"full_name":"llm-d/llm-d-router"}},"number":2}',
                 b'{"html_url":"simulated"}',
             ]
-            main(["github", "comment", "2", "--body", "sample"])
+            main(["comment", "2", "--body", "sample"])
             self.assertEqual(
                 curl.call_args.args[0][-1],
                 "https://api.github.com/repos/llm-d/llm-d-router/issues/2/comments",
             )
             with self.assertRaises(SystemExit):
-                main(["github", "comment", "../other", "--body", "x"])
+                main(["comment", "../other", "--body", "x"])
             self.assertEqual(curl.call_count, 2)
 
 

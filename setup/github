@@ -1,0 +1,31 @@
+#!/usr/bin/env -S python3 -I
+"""Configure the GitHub App and upstream comment account on the host."""
+
+import argparse
+import sys
+from pathlib import Path
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("-R", metavar="OWNER/REPO", help="Use this repository instead of origin")
+    parser.add_argument("action", choices=["keychain", "setup", "check", "bot-setup", "bot-check"])
+    args = parser.parse_args(argv)
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
+    import github_auth as github
+
+    if args.action == "keychain":
+        return github.migrate()
+    repo = github.validate(args.R) if args.R else github.origin()
+    if args.action in ("bot-setup", "bot-check"):
+        _, upstream = github.discover(repo, github.token(repo))
+        return github.bot_command(args.action, upstream)
+    if args.action == "setup":
+        github.setup(repo)
+    github.token(repo)
+    print("Verified installation token for", repo)
+
+
+if __name__ == "__main__":
+    main()

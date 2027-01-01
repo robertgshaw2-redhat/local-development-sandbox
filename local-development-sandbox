@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE / "host"))
 import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
-VERSION = "4"
+VERSION = "5"
 IMAGE = f"localhost/oss-development:{VERSION}"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
@@ -377,17 +377,8 @@ def launch(action, project, extra, instance):
 
 
 def main():
-    name = Path(sys.argv[0]).name
-    if name in ("vllm-app", "vllm-push", "vllm-gh", "vllm-token"):
-        return github.command(sys.argv[1:], name)
-    if sys.argv[1:2] == ["github"]:
-        return github.command(sys.argv[2:])
-    parser = argparse.ArgumentParser(
-        description="Local OpenShell workspaces",
-        epilog="See local-development-sandbox github --help for GitHub authentication and commands.",
-    )
+    parser = argparse.ArgumentParser(description="Local OpenShell workspaces")
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("github")
     actions.add_parser("build")
     actions.add_parser("doctor").add_argument("project", nargs="?")
     for action in ("plan", "shell", "claude", "codex", "stop"):

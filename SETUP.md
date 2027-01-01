@@ -75,12 +75,12 @@ The launcher uses Keychain to sign GitHub App requests and retrieve the commente
 
 ### Add a project
 
-After setting up the App and comment account below, select the repository in the App installation. Use the repository name under `fork_owner` with its exact GitHub spelling. Set `REPO_NAME` in each terminal. If the App already has access, skip the `github` setup command.
+After setting up the App and comment account below, select the repository in the App installation. Use the repository name under `fork_owner` with its exact GitHub spelling. Set `REPO_NAME` in each terminal. If the App already has access, skip the `./setup/github` command.
 
 ```sh
 export REPO_NAME=vllm
 
-local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" setup
+./setup/github -R "YOUR_LOGIN/$REPO_NAME" setup
 local-development-sandbox plan "$REPO_NAME" --instance main
 local-development-sandbox doctor "$REPO_NAME"
 local-development-sandbox codex "$REPO_NAME" --instance main
@@ -90,7 +90,7 @@ The launcher checks App access and reads GitHub’s immediate fork parent, even 
 
 The launcher generates [fork](openshell/profiles/fork.yaml) and [comment](openshell/profiles/comment.yaml) profiles on demand. Adding a project requires no config edit or image rebuild. If a saved gateway profile points elsewhere, the launcher stops so you can review the routes and persistent clone. Removing App access leaves existing sandbox data in place. You can still run `local-development-sandbox stop PROJECT --instance main` offline from GitHub.
 
-Run `local-development-sandbox github --help` for host commands. In a checkout with a personal fork as `origin`, use `local-development-sandbox github setup` to select repositories and `local-development-sandbox github check` to verify the fork token. Use `-R OWNER/REPO` before the subcommand to select a different fork.
+Run `./setup/github --help` from the launcher repository root. If this checkout has your personal fork as `origin`, use `./setup/github setup` to select repositories and `./setup/github check` to verify the fork token. Use `-R OWNER/REPO` before the subcommand to select a different fork.
 
 ### 1. Give the GitHub App access to the forks
 
@@ -106,18 +106,18 @@ mkdir -p -m 700 "$cfg"
 printf '%s\n' '{"id":123456,"slug":"your-app-slug"}' > "$cfg/app.json"
 mv "$HOME/Downloads/your-app.private-key.pem" "$cfg/private-key.pem"
 chmod 600 "$cfg/private-key.pem"
-local-development-sandbox github keychain
+./setup/github keychain
 ```
 
-The helper verifies signing before removing the PEM file. Check each installation with `local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" check`. Replace `check` with `setup` to open GitHub's installation settings.
+The helper verifies signing before removing the PEM file. Check each installation with `./setup/github -R "YOUR_LOGIN/$REPO_NAME" check`. Replace `check` with `setup` to open GitHub's installation settings.
 
 ### 2. Configure the upstream commenter
 
 Sign in to GitHub as the separate machine account specified by `commenter`. Keep it out of privileged roles on all upstream repositories. Create an [expiring classic personal access token](https://github.com/settings/tokens/new) with only `public_repo`. Enter it at the hidden prompt on your local machine.
 
 ```sh
-local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" bot-setup
-local-development-sandbox github -R "YOUR_LOGIN/$REPO_NAME" bot-check
+./setup/github -R "YOUR_LOGIN/$REPO_NAME" bot-setup
+./setup/github -R "YOUR_LOGIN/$REPO_NAME" bot-check
 make doctor
 ```
 
@@ -127,7 +127,7 @@ Host bot commands use the current checkout’s origin unless you specify `-R`. U
 
 ### 3. Work inside the sandbox
 
-If you installed an earlier image, run `local-development-sandbox build` before creating new sandboxes. Existing containers keep the `oss-agent-dev` command until recreated.
+New sandboxes use the updated CLI. Existing containers keep their original commands. To try `lds comment` without replacing a workspace, launch a fresh instance.
 
 Run `local-development-sandbox shell "$REPO_NAME" --instance main` on your local machine to enter the workspace without a model provider. Inside the shell, inspect the remotes and start a branch.
 
@@ -136,7 +136,7 @@ git remote -v
 git switch -c my-change
 ```
 
-After committing, use `git push -u origin HEAD` to publish to the fork. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `local-development-sandbox github comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
+After committing, use `git push origin HEAD` to publish to the fork. Run `gh` directly for GitHub operations. Pushes to `upstream` are disabled. To publish an upstream PR comment, use `lds comment 123 --body "Review text"` with the intended PR number and comment. Exit the shell before launching an agent.
 
 ## Sandbox names
 

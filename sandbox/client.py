@@ -7,22 +7,16 @@ import sys
 
 
 def main(args):
-    if args[:1] != ["github"] or args[1:2] in ([], ["--help"], ["-h"]):
-        sys.exit(
-            "Sandbox usage: local-development-sandbox github push | gh ARGS | comment NUMBER --body TEXT"
-        )
-    args = args[1:]
-    target = os.environ["OSS_UPSTREAM"]
-    if args[:1] == ["push"] and len(args) == 1:
-        os.execvp("git", ["git", "push", "origin", "HEAD"])
-    if args[:1] == ["gh"]:
-        os.execvp("gh", ["gh", *args[1:]])
+    usage = "lds comment NUMBER --body TEXT | --body-file -"
+    if args in (["--help"], ["-h"], ["comment", "--help"]):
+        print(usage)
+        return
     if (
         len(args) != 4
         or args[0] != "comment"
         or not re.fullmatch("[1-9][0-9]{0,9}", args[1])
     ):
-        sys.exit("local-development-sandbox github comment NUMBER --body TEXT | --body-file -")
+        sys.exit(usage)
     if args[2:] == ["--body-file", "-"]:
         body = sys.stdin.read()
     elif args[2] == "--body":
@@ -31,6 +25,8 @@ def main(args):
         sys.exit("Use --body TEXT or --body-file -")
     if not body.strip() or len(body) > 65536:
         sys.exit("Invalid comment length")
+
+    target = os.environ["OSS_UPSTREAM"]
 
     def call(path, data=None):
         cmd = [

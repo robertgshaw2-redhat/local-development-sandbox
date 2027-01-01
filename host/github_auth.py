@@ -3,7 +3,6 @@ import json
 import os
 import re
 import secrets
-import shlex
 import subprocess
 import sys
 import time
@@ -257,7 +256,7 @@ def origin():
     )
     if not match:
         sys.exit("Unsupported GitHub origin.")
-    return validate(re.sub(r"\.git$", "", match[1])), urls[0]
+    return validate(re.sub(r"\.git$", "", match[1]))
 
 
 BOT_SERVICE = b"gh-agent-" + root.name.encode() + b"-comment-bot"
@@ -269,11 +268,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def bot_api(token, path, body=None):
+def bot_api(token, path):
     request = urllib.request.Request(
         "https://api.github.com/" + path,
-        None if body is None else json.dumps({"body": body}).encode(),
-        {
+        headers={
             "Authorization": "Bearer " + token.decode("ascii"),
             "Accept": "application/vnd.github+json",
         },
@@ -303,14 +301,11 @@ def bot_token(upstream):
     return value
 
 
-def bot_command(cmd, args, upstream):
+def bot_command(cmd, upstream):
     service = BOT_SERVICE
-    route = "repos/" + upstream
     if cmd == "bot-setup":
         import getpass
 
-        if args and args != [BOT_LOGIN]:
-            sys.exit("Usage: local-development-sandbox github bot-setup")
         if not sys.stdin.isatty():
             sys.exit("Run setup interactively in Terminal.")
         login = BOT_LOGIN
@@ -330,122 +325,9 @@ def bot_command(cmd, args, upstream):
         print("Configured upstream comments as", login)
         return
     if not BOT_CONFIG.exists():
-        sys.exit("Run local-development-sandbox github bot-setup first.")
+        sys.exit("Run ./setup/github bot-setup first.")
     login = json.loads(BOT_CONFIG.read_text())["login"]
     if login != BOT_LOGIN:
         sys.exit("Unexpected bot configuration.")
-    token = bot_token(upstream)
-    if cmd == "bot-check":
-        print("Verified", login, f"for {upstream}. No comment posted.")
-        return
-    if (
-        len(args) != 3
-        or not re.fullmatch("[1-9][0-9]*", args[0])
-        or args[1] not in ("--body", "--body-file")
-    ):
-        sys.exit(
-            "Usage: local-development-sandbox github comment PR_NUMBER --body TEXT | --body-file -"
-        )
-    number, flag, body = args
-    if flag == "--body-file":
-        if body != "-":
-            sys.exit("Use --body-file - with stdin.")
-        body = sys.stdin.read()
-    if not body.strip():
-        sys.exit("Empty comment.")
-    pr = bot_api(token, route + "/pulls/" + number)
-    if pr["base"]["repo"]["full_name"] != upstream or pr["number"] != int(number):
-        sys.exit("Unexpected pull request.")
-    result = bot_api(token, route + "/issues/" + number + "/comments", body)
-    print(result["html_url"])
-
-
-def command(args, name="local-development-sandbox"):
-    args = list(args)
-    repo = None
-    if name.startswith("vllm-"):
-        repo = OWNER + "/vllm"
-        if name != "vllm-app":
-            args.insert(0, name[5:])
-    elif args[:1] == ["-R"] and len(args) >= 2:
-        repo = validate(args[1])
-        args = args[2:]
-    cmd = args.pop(0) if args else "help"
-    if cmd in ("help", "-h", "--help"):
-        print("local-development-sandbox github keychain")
-        print(
-            "local-development-sandbox github [-R OWNER/REPO] bot-setup | bot-check | comment PR_NUMBER --body TEXT"
-        )
-        print(
-            "local-development-sandbox github [-R OWNER/REPO] repo | setup | check | gh ARGS... | token | push"
-        )
-        return
-    if cmd in ("bot-setup", "bot-check", "comment"):
-        repo = repo or origin()[0]
-        _, upstream = discover(repo, token(repo))
-        return bot_command(cmd, args, upstream)
-    if cmd == "keychain":
-        return migrate()
-    if cmd == "credential":
-        if args != ["get"]:
-            return
-        fields = dict(s.rstrip().split("=", 1) for s in sys.stdin if "=" in s)
-        if (
-            not repo
-            or fields.get("protocol") != "https"
-            or fields.get("host") != "github.com"
-            or fields.get("path") not in (repo, repo + ".git")
-        ):
-            print("quit=true")
-            return
-        try:
-            value = token(repo)
-        except (Exception, SystemExit):
-            print("quit=true")
-            raise
-        print("username=x-access-token\npassword=" + value)
-        return
-    if cmd not in ("repo", "setup", "check", "gh", "token", "push") or (
-        args and cmd != "gh"
-    ):
-        sys.exit("See local-development-sandbox github --help")
-    if cmd == "push":
-        actual, target = origin()
-        if (repo and repo != actual) or not target.startswith("https://"):
-            sys.exit("Push requires a matching HTTPS origin.")
-        branch = subprocess.check_output(
-            ["git", "symbolic-ref", "--short", "HEAD"], text=True
-        ).strip()
-        launcher = Path(__file__).resolve().parent.parent / "local-development-sandbox"
-        helper = "!" + shlex.join([str(launcher), "github", "-R", actual, "credential"])
-        os.environ["GIT_TERMINAL_PROMPT"] = "0"
-        os.execvp(
-            "git",
-            [
-                "git",
-                "-c",
-                "credential.helper=",
-                "-c",
-                "credential.useHttpPath=true",
-                "-c",
-                "credential.helper=" + helper,
-                "push",
-                "origin",
-                "HEAD:refs/heads/" + branch,
-            ],
-        )
-    repo = repo or origin()[0]
-    if cmd == "repo":
-        print(repo)
-    elif cmd == "gh":
-        os.environ.update(GH_TOKEN=token(repo), GH_HOST="github.com", GH_REPO=repo)
-        os.execvp("gh", ["gh", *args])
-    elif cmd == "token":
-        if sys.stdout.isatty():
-            sys.exit("Pipe the token to a command to avoid displaying it.")
-        print(token(repo))
-    else:
-        if cmd == "setup":
-            setup(repo)
-        token(repo)
-        print("Verified installation token for", repo)
+    bot_token(upstream)
+    print("Verified", login, f"for {upstream}. No comment posted.")
