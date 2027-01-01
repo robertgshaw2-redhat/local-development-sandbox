@@ -52,7 +52,7 @@ make test
 make install-cli
 ```
 
-`local-development-sandbox plan` queries GitHub for the repository and its parent without changing the gateway. The first launch or `local-development-sandbox doctor` builds the [image](sandbox/Containerfile) and registers the OpenShell template. The image includes Go, Python, Node.js and build tools. CUDA and vLLM dependencies require separate setup. The [network policy](openshell/policy.yaml) and provider profiles may need additional routes for dependency downloads.
+`local-development-sandbox plan PROJECT --instance main` queries GitHub for the repository and its parent without changing the gateway. The first launch or `local-development-sandbox doctor` builds the [image](sandbox/Containerfile) and registers the OpenShell template. The image includes Go, Python, Node.js and build tools. CUDA and vLLM dependencies require separate setup. The [network policy](openshell/policy.yaml) and provider profiles may need additional routes for dependency downloads.
 
 ## GitHub architecture and profile setup
 
@@ -79,14 +79,14 @@ After setting up the App and comment account below, select the repository in the
 
 ```sh
 local-development-sandbox github -R YOUR_LOGIN/my-fork setup
-local-development-sandbox plan my-fork
+local-development-sandbox plan my-fork --instance main
 local-development-sandbox doctor my-fork
-local-development-sandbox codex my-fork
+local-development-sandbox codex my-fork --instance main
 ```
 
 The launcher checks App access and reads GitHub’s immediate fork parent, even for renamed forks. It clones and targets comments at that parent. For a public repository you created, both remotes point to your repository. Pushes always use `origin`.
 
-The launcher generates [fork](openshell/profiles/fork.yaml) and [comment](openshell/profiles/comment.yaml) profiles on demand. Adding a project requires no config edit or image rebuild. If a saved gateway profile points elsewhere, the launcher stops so you can review the routes and persistent clone. Removing App access leaves existing sandbox data in place. You can still run `local-development-sandbox stop PROJECT` offline from GitHub.
+The launcher generates [fork](openshell/profiles/fork.yaml) and [comment](openshell/profiles/comment.yaml) profiles on demand. Adding a project requires no config edit or image rebuild. If a saved gateway profile points elsewhere, the launcher stops so you can review the routes and persistent clone. Removing App access leaves existing sandbox data in place. You can still run `local-development-sandbox stop PROJECT --instance main` offline from GitHub.
 
 Run `local-development-sandbox github --help` for host commands. In a checkout with a personal fork as `origin`, use `local-development-sandbox github setup` to select repositories and `local-development-sandbox github check` to verify the fork token. Use `-R OWNER/REPO` before the subcommand to select a different fork.
 
@@ -127,7 +127,7 @@ Host bot commands use the current checkout’s origin unless you specify `-R`. U
 
 If you installed an earlier image, run `local-development-sandbox build` before creating new sandboxes. Existing containers keep the `oss-agent-dev` command until recreated.
 
-Run `local-development-sandbox shell vllm` on your local machine to enter the workspace without a model provider. Inside the shell, inspect the remotes and start a branch.
+Run `local-development-sandbox shell vllm --instance main` on your local machine to enter the workspace without a model provider. Inside the shell, inspect the remotes and start a branch.
 
 ```sh
 git remote -v
@@ -138,7 +138,7 @@ After committing, use `git push -u origin HEAD` to publish to the fork. Pushes t
 
 ## Upgrading from the first sandbox image
 
-Version 4 installs the complete Codex npm package, including the Code Mode host and bundled resources. The first launch creates a new workspace named `oss-v4-PROJECT` with a fresh clone. Claude and Codex share that clone. Existing `oss-PROJECT` sandboxes retain their files and history. Unpushed commits and local edits stay in the old workspace.
+Version 4 installs the complete Codex npm package, including the Code Mode host and bundled resources. The first launch with `--instance main` creates a workspace named `oss-v4-PROJECT` with a fresh clone. Claude and Codex share that clone. Existing `oss-PROJECT` sandboxes retain their files and history. Unpushed commits and local edits stay in the old workspace.
 
 To inspect an old workspace, run `openshell -g dev-local sandbox connect oss-PROJECT` and check `git -C /sandbox/src status`. Save any work you need before retiring that sandbox. To stop it without deleting it, run `openshell -g dev-local sandbox stop oss-PROJECT`.
 
@@ -147,12 +147,12 @@ To inspect an old workspace, run `openshell -g dev-local sandbox connect oss-PRO
 Sign in to Claude Code on your Mac, then launch the project.
 
 ```sh
-local-development-sandbox claude vllm
+local-development-sandbox claude vllm --instance main
 ```
 
 The launcher reads `Claude Code-credentials` from macOS Keychain and syncs only the access token at launch and when it changes during a session. If it expires, open `claude` locally to renew it and relaunch. If the Keychain item is missing and the project has no provider, paste a token from `claude setup-token` into the hidden prompt. The gateway retains the [Claude provider](openshell/profiles/claude.yaml) for subsequent launches. Keep the token out of shell arguments, chat and Git.
 
-Use `local-development-sandbox claude llm-d-router` for the router. Exit Claude Code, then run `local-development-sandbox stop vllm` or `local-development-sandbox stop llm-d-router` to stop the sandbox and preserve the clone.
+Use `local-development-sandbox claude llm-d-router --instance main` for the router. Exit Claude Code, then run `local-development-sandbox stop vllm --instance main` or `local-development-sandbox stop llm-d-router --instance main` to stop the sandbox and preserve the clone.
 
 ## Launch Codex
 
@@ -160,16 +160,16 @@ Sign in with ChatGPT using the Codex CLI **on your local machine**. If `codex lo
 
 ```sh
 codex login
-local-development-sandbox codex vllm
+local-development-sandbox codex vllm --instance main
 ```
 
-Use `local-development-sandbox codex llm-d-router` for the router. The launcher reads `~/.codex/auth.json` and sends the access token to the [Codex provider](openshell/profiles/codex.yaml). The refresh token stays on your local machine. While attached, the launcher checks every minute for a newer local access token for the same account. If the login expires, sign in again locally and relaunch.
+Use `local-development-sandbox codex llm-d-router --instance main` for the router. The launcher reads `~/.codex/auth.json` and sends the access token to the [Codex provider](openshell/profiles/codex.yaml). The refresh token stays on your local machine. While attached, the launcher checks every minute for a newer local access token for the same account. If the login expires, sign in again locally and relaunch.
 
 The launcher defaults to `--approve-for-me`. Codex starts with workspace-write permissions. OpenShell blocks nested Bubblewrap namespaces, so a command may fail initially and require an automatically reviewed retry. A reviewer can deny that retry. OpenShell policy still applies. Explicit CLI sandbox or approval flags override the default.
 
 The launcher uses `--no-daemon` to keep model requests on the installed executable. The daemon runs a copy under the writable Codex home, outside the [provider’s binary allowlist](openshell/profiles/codex.yaml). SQLite uses `/tmp` for temporary files during database migrations.
 
-Exit Codex, then run `local-development-sandbox stop vllm` or `local-development-sandbox stop llm-d-router`. The next launch reuses your workspace.
+Exit Codex, then run `local-development-sandbox stop vllm --instance main` or `local-development-sandbox stop llm-d-router --instance main`. The next launch reuses your workspace.
 
 ---
 

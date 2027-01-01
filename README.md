@@ -1,6 +1,6 @@
 # local-development-sandbox
 
-Run Claude Code or Codex locally. OpenShell uses Podman to give each project a persistent sandbox. Both agents share the same clone, separate from your local checkout.
+Run Claude Code or Codex locally. OpenShell uses Podman to give each named project instance a persistent sandbox. Agents using the same instance share a clone, separate from your local checkout.
 
 ## Install OpenShell
 
@@ -29,8 +29,8 @@ Use `lds` as shorthand for `local-development-sandbox`. Both names work on the h
 The launcher uses your local Claude Code login from macOS Keychain. If it expires, open `claude` locally to renew it and relaunch.
 
 ```sh
-lds claude vllm
-lds claude llm-d-router
+lds claude vllm --instance main
+lds claude llm-d-router --instance main
 ```
 
 ## Launch Codex
@@ -38,11 +38,23 @@ lds claude llm-d-router
 Run `codex login` locally. The launcher syncs your access token with OpenShell and keeps the refresh token on your machine.
 
 ```sh
-lds codex vllm
-lds codex llm-d-router
+lds codex vllm --instance main
+lds codex llm-d-router --instance main
 ```
 
-Use one agent at a time per project. After exiting, run `lds stop vllm` or `lds stop llm-d-router` to stop the sandbox and keep your work.
+## Parallel agents
+
+Run each agent in a separate terminal with a different instance name.
+
+```sh
+lds codex vllm --instance feature-a
+lds claude vllm --instance review
+lds stop vllm --instance feature-a
+```
+
+`codex`, `claude`, `shell`, `plan` and `stop` require `--instance NAME`. Use 1–32 lowercase letters or digits, with hyphens allowed inside. Choose `main` to reuse the original v4 sandbox. Each new name starts with a fresh upstream clone. Instances share project credentials and push to the same fork, so use separate branches. Run `lds plan vllm --instance review` to see the sandbox name.
+
+Use one agent at a time per instance. After exiting, run `lds stop vllm --instance main` or `lds stop llm-d-router --instance main` to stop the sandbox and keep your work.
 
 ## Repository layout
 
