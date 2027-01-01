@@ -1,3 +1,5 @@
+"""GitHub configuration and authentication for the Mac launcher."""
+
 import base64
 import json
 import os
@@ -10,15 +12,34 @@ import urllib.request
 from email.parser import Parser
 from pathlib import Path
 
-from github_config import read_config, valid_repo
-
-root = Path.home() / ".config/github-apps/oss-agent-dev"
-# Keep existing App and Keychain credentials usable after upgrading.
-legacy_root = root.with_name("vllm")
-if not root.exists() and legacy_root.exists():
-    root = legacy_root
+root = Path.home() / ".config/lds"
+CONFIG = root / "github.json"
 key = root / "private-key.pem"
 meta = root / "app.json"
+# Keychain service names are independent of the config directory.
+BOT_SERVICE = b"gh-agent-oss-agent-dev-comment-bot"
+
+
+def valid_repo(name):
+    return name not in (".", "..") and re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name)
+
+
+def read_config(path=CONFIG):
+    try:
+        data = json.loads(path.read_text())
+        owner = data["fork_owner"].lower()
+        bot = data["commenter"].lower()
+        service = data["app_keychain_service"]
+        login = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?"
+        if owner == bot or not all(re.fullmatch(login, s) for s in (owner, bot)):
+            raise ValueError("use two distinct GitHub logins")
+        if not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", service):
+            raise ValueError("invalid Keychain service")
+        return owner, bot, service
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+        raise SystemExit(f"Check {path} against install/github.example.json ({exc})") from None
+
+
 OWNER, BOT_LOGIN, APP_SERVICE = read_config()
 permissions = dict(
     contents="write",
@@ -27,7 +48,6 @@ permissions = dict(
     checks="read",
     statuses="read",
 )
-marker = root / "keychain-enabled"
 
 
 def keychain(save=None, service=APP_SERVICE.encode(), account=OWNER.encode()):
@@ -97,7 +117,6 @@ def migrate():
         )
         if signature != expected or key.read_bytes() != original:
             sys.exit("Verification failed. File retained.")
-    marker.touch(mode=0o600)
     if original is not None:
         key.unlink()
     print(
@@ -153,7 +172,7 @@ def encode(b):
 
 
 def jwt_token():
-    if not marker.exists() or not meta.exists():
+    if not meta.exists():
         sys.exit("Configure the App key in install/README.md and run make -C install doctor.")
     now = int(time.time())
     claims = dict(iat=now - 60, exp=now + 540, iss=json.loads(meta.read_text())["id"])
@@ -230,9 +249,6 @@ def installed_projects():
         if page * 100 >= result["total_count"]:
             return
         page += 1
-
-
-BOT_SERVICE = b"gh-agent-" + root.name.encode() + b"-comment-bot"
 
 
 def verify_bot(token, login, upstream):

@@ -16,8 +16,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 HERE = Path(__file__).resolve().parent
-# Isolated Python (-I) omits the host helpers from the import path.
-sys.path.insert(0, str(HERE / "host"))
+# Isolated Python (-I) omits the launcher directory from the import path.
+sys.path.insert(0, str(HERE))
 import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
@@ -401,7 +401,7 @@ def main():
     if args.action == "build":
         gateway()
         return build()
-    if args.action == "doctor" and github.key.exists() and not github.marker.exists():
+    if args.action == "doctor" and github.key.exists():
         github.migrate()
     if args.action == "doctor" and not args.project:
         projects = list(github.installed_projects())
