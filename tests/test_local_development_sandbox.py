@@ -152,18 +152,31 @@ class Tests(unittest.TestCase):
 
     def test_instance_names(self):
         name = self.g["sandbox_name"]
+        self.assertEqual(name("vllm", "abc"), "lds-vllm-abc")
+        self.assertEqual(name("vllm", "main"), "lds-vllm-main")
+        self.assertEqual(name("llm-d-router", "main"), "lds-llm-d-router-main")
+        self.assertNotEqual(name("a--b", "c"), name("a", "b-c"))
         self.assertNotEqual(name("a-b", "c"), name("a", "b-c"))
         self.assertNotEqual(name("repo", "a"), name("repo", "b"))
         self.assertNotEqual(name("repo", "a"), name("repo-a", "main"))
         self.assertLessEqual(len(name("r" * 50, "i" * 32)), 63)
-        self.g.update(gateway=Mock(), call=Mock())
+        self.g.update(gateway=Mock(), call=Mock(), names=lambda *_: [])
         with patch.object(sys, "argv", ["lds", "stop", "repo", "--instance=a"]):
             self.g["main"]()
         self.g["call"].assert_called_once_with("sandbox", "stop", name("repo", "a"))
 
+    def test_resolve_existing_instances(self):
+        resolve = self.g["resolve_sandbox"]
+        old = "oss-v4i-4-vllm-abc"
+        new = "lds-vllm-abc"
+        self.assertEqual(resolve("vllm", "abc", {old}), old)
+        self.assertEqual(resolve("vllm", "abc", {old, new}), new)
+        self.assertEqual(resolve("vllm", "abc", set()), new)
+
     def test_stop_without_app_access(self):
         self.g.update(gateway=Mock(), call=Mock())
         self.g["github"].token = Mock(side_effect=AssertionError)
+        self.g["names"] = lambda *_: ["oss-v4-example"]
         self.g["launch"]("stop", "example", [], "main")
         self.g["call"].assert_called_once_with("sandbox", "stop", "oss-v4-example")
 
@@ -314,6 +327,9 @@ class Tests(unittest.TestCase):
             patch.object(self.g["Broker"], "bot", return_value=b"comment-secret"),
             patch("subprocess.check_output", return_value="identity"),
         ):
+            with patch("builtins.print") as output:
+                self.g["launch"]("plan", "vllm", [], "main")
+                self.assertTrue(output.call_args.args[0].startswith("oss-v4-vllm |"))
             self.g["launch"]("codex", "vllm", ["resume"], "main")
             self.assertEqual(events[-1][-3:], ("--approve-for-me", "--no-daemon", "resume"))
             self.assertIn("SQLITE_TMPDIR=/tmp", events[-1])
@@ -338,7 +354,7 @@ class Tests(unittest.TestCase):
             events,
         )
         self.assertTrue(
-            any("--no-auto-providers" in e and "oss-v4-llm-d-router" in e for e in events)
+            any("--no-auto-providers" in e and "lds-llm-d-router-main" in e for e in events)
         )
         for secret in ("fork-secret", "comment-secret", "sample-access"):
             self.assertNotIn(secret, str(events))

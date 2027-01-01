@@ -27,7 +27,6 @@ POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
 CLI = str(Path.home() / ".local/bin/openshell")
 TEMPLATE = f"oss-dev-v{VERSION}"
-BOX_PREFIX = f"oss-v{VERSION}-"
 
 
 class Broker:
@@ -208,35 +207,54 @@ def codex_login():
 
 
 def sandbox_name(project, instance):
+    slug = project_id(project.lower())
+    # A single separator splits at the last hyphen. Reserve a double
+    # separator for instances that themselves contain hyphens.
+    separator = "--" if "-" in instance else "-"
+    name = f"lds-{slug}{separator}{instance}"
+    if len(name) > 63 or "--" in slug or "--" in instance:
+        key = f"{slug}/{instance}".encode()
+        return "lds-" + hashlib.sha256(key).hexdigest()[:32]
+    return name
+
+
+def legacy_sandbox_name(project, instance):
     if instance == "main":
-        return BOX_PREFIX + project_id(project)
+        return "oss-v4-" + project_id(project)
     # Separate namespace from legacy names. Encode the boundary between labels.
     slug = project_id(project.lower())
-    name = f"oss-v{VERSION}i-{len(slug)}-{slug}-{instance}"
+    name = f"oss-v4i-{len(slug)}-{slug}-{instance}"
     if len(name) > 63:
-        return f"oss-v{VERSION}i-h-" + hashlib.sha256(name.encode()).hexdigest()[:32]
+        return "oss-v4i-h-" + hashlib.sha256(name.encode()).hexdigest()[:32]
     return name
+
+
+def resolve_sandbox(project, instance, existing):
+    name = sandbox_name(project, instance)
+    legacy = legacy_sandbox_name(project, instance)
+    return legacy if name not in existing and legacy in existing else name
 
 
 def launch(action, project, extra, instance):
     github.validate(OWNER + "/" + project)
     if action == "stop":
         gateway()
-        return call("sandbox", "stop", sandbox_name(project, instance))
+        return call("sandbox", "stop", resolve_sandbox(project, instance, names("sandbox")))
     broker = Broker(project)
     repo = broker.fork.split("/")[1]
     slug = project_id(repo)
-    box = sandbox_name(repo, instance) if instance else None
     fork = "oss-prfork-" + slug
     comment = "oss-comment-" + slug
     model = "oss-" + action + "-" + slug
-    print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
-    if action == "plan":
-        return
     gateway()
     # Serialize first-time template, profile and provider creation across terminals.
     with (Path.home() / ".lds-setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        boxes = set(names("sandbox")) if instance else set()
+        box = resolve_sandbox(repo, instance, boxes) if instance else None
+        print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
+        if action == "plan":
+            return
         existing = set(names("provider"))
         if TEMPLATE not in names("sandbox", "template"):
             build()
@@ -275,7 +293,7 @@ def launch(action, project, extra, instance):
         if action == "doctor":
             print("Verified both GitHub identities and synchronized gateway providers.")
             return
-        if box not in names("sandbox"):
+        if box not in boxes:
             flags = [item for provider in providers for item in ("--provider", provider)]
             call(
                 "sandbox",
@@ -395,7 +413,7 @@ def main():
         command.add_argument("project", help="Repository name under " + OWNER)
         command.add_argument(
             "--instance", required=True, action="append", metavar="NAME",
-            help="Workspace name (main reuses the original project sandbox)",
+            help="Persistent workspace name",
         )
     args, extra = parser.parse_known_args()
     instance = None
