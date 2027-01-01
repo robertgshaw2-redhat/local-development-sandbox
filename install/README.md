@@ -55,7 +55,7 @@ Copy the example and edit the two logins. Leave `app_keychain_service` unchanged
 
 ```sh
 mkdir -p ~/.config/oss-agent-dev
-cp -n host/github.example.json ~/.config/oss-agent-dev/github.json
+cp -n install/github.example.json ~/.config/oss-agent-dev/github.json
 vi ~/.config/oss-agent-dev/github.json
 ```
 

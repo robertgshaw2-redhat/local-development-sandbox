@@ -10,7 +10,7 @@ import urllib.request
 from email.parser import Parser
 from pathlib import Path
 
-from github_config import read_config, valid_repo
+from .config import read_config, valid_repo
 
 root = Path.home() / ".config/github-apps/oss-agent-dev"
 # Keep existing App and Keychain credentials usable after upgrading.

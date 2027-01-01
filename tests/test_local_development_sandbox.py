@@ -34,7 +34,7 @@ class Tests(unittest.TestCase):
         self.home = Path(temp.name)
         self.config = self.home / ".config/oss-agent-dev/github.json"
         self.config.parent.mkdir(parents=True)
-        self.data = json.loads((ROOT / "host" / "github.example.json").read_text())
+        self.data = json.loads((ROOT / "install" / "github.example.json").read_text())
         self.data.update(fork_owner="sample-dev", commenter="sample-commenter")
         self.config.write_text(json.dumps(self.data))
         home = patch.object(Path, "home", return_value=self.home)
@@ -43,8 +43,8 @@ class Tests(unittest.TestCase):
         modules = patch.dict(sys.modules)
         modules.start()
         self.addCleanup(modules.stop)
-        sys.modules.pop("github_config", None)
-        sys.modules.pop("github_auth", None)
+        for module in ("github", "github.config", "github.auth"):
+            sys.modules.pop(module, None)
         self.g = runpy.run_path(str(ROOT / "local-development-sandbox"))["main"].__globals__
 
     def test_invalid_accounts(self):

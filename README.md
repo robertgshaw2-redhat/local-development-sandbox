@@ -39,8 +39,9 @@ local-development-sandbox/
 │   ├── Makefile                      Install, check access and run tests
 │   ├── README.md                     Mac setup and GitHub configuration
 │   ├── gateway.py                    Install the local OpenShell gateway
+│   ├── github.example.json           Sample GitHub account settings
 │   └── launchagent.plist.template    Start the gateway at login
-├── host/                             GitHub credentials and configuration
+├── github/                           GitHub App and comment bot authentication
 ├── openshell/                        Sandbox policy and provider profiles
 ├── sandbox/                          Container image, startup and agent helpers
 └── tests/                            Installer, launcher and sandbox tests
