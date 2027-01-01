@@ -1,6 +1,7 @@
 #!/usr/bin/env -S python3 -I
 import argparse
 import base64
+import fcntl
 import getpass
 import hashlib
 import json
@@ -116,7 +117,9 @@ def render_profiles(directory, broker=None):
                 )
             text = text.replace("{{FORK}}", broker.fork)
             text = text.replace("{{UPSTREAM}}", broker.upstream)
-            (directory / f"{profile.stem}-{slug}.yaml").write_text(text)
+            # Use a new ID so existing gateways import the PR creation rule.
+            kind = "prfork" if profile.stem == "fork" else profile.stem
+            (directory / f"{kind}-{slug}.yaml").write_text(text)
 
 
 def register_profiles(broker=None):
@@ -129,7 +132,7 @@ def register_profiles(broker=None):
             source = profile.read_text()
             profile_id = "oss-" + profile.stem
             if profile_id in installed:
-                if profile.stem.startswith(("fork-", "comment-")):
+                if profile.stem.startswith(("prfork-", "comment-")):
                     paths = {
                         rule["allow"]["path"]
                         for endpoint in installed[profile_id]["endpoints"]
@@ -204,91 +207,106 @@ def codex_login():
     return access, account, json.dumps({k: auth[k] for k in fields if k in auth})
 
 
-def launch(action, project, extra):
+def sandbox_name(project, instance):
+    if instance == "main":
+        return BOX_PREFIX + project_id(project)
+    # Separate namespace from legacy names. Encode the boundary between labels.
+    slug = project_id(project.lower())
+    name = f"oss-v{VERSION}i-{len(slug)}-{slug}-{instance}"
+    if len(name) > 63:
+        return f"oss-v{VERSION}i-h-" + hashlib.sha256(name.encode()).hexdigest()[:32]
+    return name
+
+
+def launch(action, project, extra, instance):
     github.validate(OWNER + "/" + project)
     if action == "stop":
         gateway()
-        return call("sandbox", "stop", BOX_PREFIX + project_id(project))
+        return call("sandbox", "stop", sandbox_name(project, instance))
     broker = Broker(project)
-    slug = project_id(broker.fork.split("/")[1])
-    box = BOX_PREFIX + slug
-    fork = "oss-fork-" + slug
+    repo = broker.fork.split("/")[1]
+    slug = project_id(repo)
+    box = sandbox_name(repo, instance) if instance else None
+    fork = "oss-prfork-" + slug
     comment = "oss-comment-" + slug
     model = "oss-" + action + "-" + slug
-    print(f"{box} | fork {broker.fork} | comments {broker.upstream}", flush=True)
+    print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
     if action == "plan":
         return
     gateway()
-    existing = set(names("provider"))
-    if TEMPLATE not in names("sandbox", "template"):
-        build()
-    register_profiles(broker)
-    account = claims = last = ""
-    providers = [fork, comment]
-    if action == "codex":
-        # The daemon runs a writable copy outside the provider's binary allowlist.
-        if "--no-daemon" not in extra:
-            extra = ["--no-daemon", *extra]
-        if not any(arg.split("=")[0] in {
-            "--approve-for-me", "--ask-for-approval", "-a", "--sandbox", "-s",
-        } for arg in extra):
-            extra = ["--approve-for-me", *extra]
-        last, account, claims = codex_login()
-        provision(model, "oss-codex", "CODEX_AUTH_ACCESS_TOKEN", last, existing)
-        providers.append(model)
-    elif action == "claude":
-        last = claude_login()
-        if last:
-            provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", last, existing)
-        elif model not in existing:
-            if not sys.stdin.isatty():
-                sys.exit("Run interactively for the first Claude subscription login.")
-            secret = getpass.getpass(
-                "Paste the token from claude setup-token (hidden): "
-            ).strip()
-            if not secret.startswith("sk-ant-oat"):
-                sys.exit("Expected a Claude subscription token.")
-            provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", secret, existing)
-        providers.append(model)
-    bot = broker.bot().decode("ascii")
-    app = broker.token()
-    provision(fork, fork, "GH_TOKEN", app, existing)
-    provision(comment, comment, "OSS_COMMENT_TOKEN", bot, existing)
-    if action == "doctor":
-        print("Verified both GitHub identities and synchronized gateway providers.")
-        return
-    if box not in names("sandbox"):
-        flags = [item for provider in providers for item in ("--provider", provider)]
-        call(
-            "sandbox",
-            "create",
-            "--name",
-            box,
-            "--template",
-            TEMPLATE,
-            "--detach",
-            "--no-auto-providers",
-            "--policy",
-            str(HERE / "openshell" / "policy.yaml"),
-            *flags,
-            "--",
-            "sleep",
-            "infinity",
-        )
-    else:
-        status = call("sandbox", "get", box, "--color", "never", capture=True)
-        if any(
-            "Phase:" in line and "stopped" in line.lower()
-            for line in status.splitlines()
-        ):
-            call("sandbox", "start", box)
-        attached = call("sandbox", "provider", "list", box, "-o", "json", capture=True)
-        for other in ("oss-claude-" + slug, "oss-codex-" + slug):
-            if other not in providers and json.dumps(other) in attached:
-                call("sandbox", "provider", "detach", box, other, "--wait")
-        for provider in providers:
-            if json.dumps(provider) not in attached:
-                call("sandbox", "provider", "attach", box, provider, "--wait")
+    # Serialize first-time template, profile and provider creation across terminals.
+    with (Path.home() / ".lds-setup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        existing = set(names("provider"))
+        if TEMPLATE not in names("sandbox", "template"):
+            build()
+        register_profiles(broker)
+        account = claims = last = ""
+        providers = [fork, comment]
+        if action == "codex":
+            # The daemon runs a writable copy outside the provider's binary allowlist.
+            if "--no-daemon" not in extra:
+                extra = ["--no-daemon", *extra]
+            if not any(arg.split("=")[0] in {
+                "--approve-for-me", "--ask-for-approval", "-a", "--sandbox", "-s",
+            } for arg in extra):
+                extra = ["--approve-for-me", *extra]
+            last, account, claims = codex_login()
+            provision(model, "oss-codex", "CODEX_AUTH_ACCESS_TOKEN", last, existing)
+            providers.append(model)
+        elif action == "claude":
+            last = claude_login()
+            if last:
+                provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", last, existing)
+            elif model not in existing:
+                if not sys.stdin.isatty():
+                    sys.exit("Run interactively for the first Claude subscription login.")
+                secret = getpass.getpass(
+                    "Paste the token from claude setup-token (hidden): "
+                ).strip()
+                if not secret.startswith("sk-ant-oat"):
+                    sys.exit("Expected a Claude subscription token.")
+                provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", secret, existing)
+            providers.append(model)
+        bot = broker.bot().decode("ascii")
+        app = broker.token()
+        provision(fork, fork, "GH_TOKEN", app, existing)
+        provision(comment, comment, "OSS_COMMENT_TOKEN", bot, existing)
+        if action == "doctor":
+            print("Verified both GitHub identities and synchronized gateway providers.")
+            return
+        if box not in names("sandbox"):
+            flags = [item for provider in providers for item in ("--provider", provider)]
+            call(
+                "sandbox",
+                "create",
+                "--name",
+                box,
+                "--template",
+                TEMPLATE,
+                "--detach",
+                "--no-auto-providers",
+                "--policy",
+                str(HERE / "openshell" / "policy.yaml"),
+                *flags,
+                "--",
+                "sleep",
+                "infinity",
+            )
+        else:
+            status = call("sandbox", "get", box, "--color", "never", capture=True)
+            if any(
+                "Phase:" in line and "stopped" in line.lower()
+                for line in status.splitlines()
+            ):
+                call("sandbox", "start", box)
+            attached = call("sandbox", "provider", "list", box, "-o", "json", capture=True)
+            for other in ("oss-fork-" + slug, "oss-claude-" + slug, "oss-codex-" + slug):
+                if other not in providers and json.dumps(other) in attached:
+                    call("sandbox", "provider", "detach", box, other, "--wait")
+            for provider in providers:
+                if json.dumps(provider) not in attached:
+                    call("sandbox", "provider", "attach", box, provider, "--wait")
 
     def identity(field):
         return subprocess.check_output(
@@ -368,22 +386,27 @@ def main():
         description="Local OpenShell workspaces",
         epilog="See local-development-sandbox github --help for GitHub authentication and commands.",
     )
-    parser.add_argument(
-        "action",
-        choices=[
-            "github",
-            "plan",
-            "doctor",
-            "build",
-            "shell",
-            "claude",
-            "codex",
-            "stop",
-        ],
-    )
-    parser.add_argument("project", nargs="?", help="Repository name under " + OWNER)
-    parser.add_argument("extra", nargs=argparse.REMAINDER)
-    args = parser.parse_args()
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("github")
+    actions.add_parser("build")
+    actions.add_parser("doctor").add_argument("project", nargs="?")
+    for action in ("plan", "shell", "claude", "codex", "stop"):
+        command = actions.add_parser(action, allow_abbrev=False)
+        command.add_argument("project", help="Repository name under " + OWNER)
+        command.add_argument(
+            "--instance", required=True, action="append", metavar="NAME",
+            help="Workspace name (main reuses the original project sandbox)",
+        )
+    args, extra = parser.parse_known_args()
+    instance = None
+    if hasattr(args, "instance"):
+        if len(args.instance) != 1:
+            parser.error("Specify --instance exactly once")
+        instance = args.instance[0]
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?", instance):
+            parser.error("Use 1–32 lowercase letters or digits with optional internal hyphens")
+    if extra and args.action not in ("codex", "claude"):
+        parser.error("Unexpected arguments: " + " ".join(extra))
     if args.action == "build":
         gateway()
         return build()
@@ -392,11 +415,11 @@ def main():
         if not projects:
             parser.error("No public repositories selected for the GitHub App.")
         for project in projects:
-            launch("doctor", project, [])
+            launch("doctor", project, [], None)
         return
     if not args.project:
         parser.error("Specify a repository name under " + OWNER)
-    return launch(args.action, args.project, args.extra)
+    return launch(args.action, args.project, extra, instance)
 
 
 if __name__ == "__main__":

@@ -88,11 +88,18 @@ class Tests(unittest.TestCase):
         slug = self.g["project_id"]("My_Fork.py")
         self.assertRegex(slug, "^[a-z0-9-]+$")
         self.assertNotEqual(slug, self.g["project_id"](slug))
-        fork = (self.home / f"fork-{slug}.yaml").read_text()
+        fork = (self.home / f"prfork-{slug}.yaml").read_text()
         self.assertIn("/sample-dev/My_Fork.py.git/git-receive-pack", fork)
         self.assertIn("/example/another-name.git/git-upload-pack", fork)
-        own = (self.home / "fork-local-development-sandbox.yaml").read_text()
+        own = (self.home / "prfork-local-development-sandbox.yaml").read_text()
         self.assertEqual(own.count("git-upload-pack"), 1)
+        for profile, repo in [(own, "local-development-sandbox"), (fork, "My_Fork.py")]:
+            self.assertIn('id: oss-prfork-', profile)
+            self.assertEqual(
+                re.findall(r'method: POST, path: "(/repos/[^"]+)"', profile),
+                [f"/repos/sample-dev/{repo}/pulls"],
+            )
+            self.assertNotIn("operation_type: mutation", profile)
         self.assertIn("/vllm-project/vllm/issues/", (self.home / "comment-vllm.yaml").read_text())
 
     def test_doctor_installation(self):
@@ -129,10 +136,35 @@ class Tests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.g["Broker"]("repo")
 
+    def test_instance_cli(self):
+        launch = self.g["launch"] = Mock()
+        for action in ("codex", "claude", "plan", "shell", "stop"):
+            for options in ([], ["--instance", "../bad"], ["--instance=a", "--instance=b"]):
+                with patch.object(sys, "argv", ["lds", action, "repo", *options]), \
+                     patch("sys.stderr"), self.assertRaises(SystemExit):
+                    self.g["main"]()
+        launch.assert_not_called()
+        with patch.object(sys, "argv", [
+            "lds", "codex", "repo", "--instance", "feature-a", "resume", "--sandbox", "read-only"
+        ]):
+            self.g["main"]()
+        launch.assert_called_once_with("codex", "repo", ["resume", "--sandbox", "read-only"], "feature-a")
+
+    def test_instance_names(self):
+        name = self.g["sandbox_name"]
+        self.assertNotEqual(name("a-b", "c"), name("a", "b-c"))
+        self.assertNotEqual(name("repo", "a"), name("repo", "b"))
+        self.assertNotEqual(name("repo", "a"), name("repo-a", "main"))
+        self.assertLessEqual(len(name("r" * 50, "i" * 32)), 63)
+        self.g.update(gateway=Mock(), call=Mock())
+        with patch.object(sys, "argv", ["lds", "stop", "repo", "--instance=a"]):
+            self.g["main"]()
+        self.g["call"].assert_called_once_with("sandbox", "stop", name("repo", "a"))
+
     def test_stop_without_app_access(self):
         self.g.update(gateway=Mock(), call=Mock())
         self.g["github"].token = Mock(side_effect=AssertionError)
-        self.g["launch"]("stop", "example", [])
+        self.g["launch"]("stop", "example", [], "main")
         self.g["call"].assert_called_once_with("sandbox", "stop", "oss-v4-example")
 
     def test_register_missing_profiles(self):
@@ -155,7 +187,7 @@ class Tests(unittest.TestCase):
         self.g["call"] = call
         self.g["register_profiles"](broker)
         self.g["register_profiles"](broker)
-        self.assertCountEqual(imported, ["fork-vllm.yaml", "comment-vllm.yaml"])
+        self.assertCountEqual(imported, ["prfork-vllm.yaml", "comment-vllm.yaml"])
         installed[0]["endpoints"] = []
         with self.assertRaisesRegex(SystemExit, "routes differ"):
             self.g["register_profiles"](broker)
@@ -172,7 +204,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(b.fork, "sample-dev/" + project)
             self.assertIn(
                 "/" + b.fork + ".git/git-receive-pack",
-                (self.home / f"fork-{project}.yaml").read_text(),
+                (self.home / f"prfork-{project}.yaml").read_text(),
             )
             self.assertIn(
                 "/" + up + "/issues/*/comments",
@@ -282,13 +314,21 @@ class Tests(unittest.TestCase):
             patch.object(self.g["Broker"], "bot", return_value=b"comment-secret"),
             patch("subprocess.check_output", return_value="identity"),
         ):
-            self.g["launch"]("codex", "vllm", ["resume"])
+            self.g["launch"]("codex", "vllm", ["resume"], "main")
             self.assertEqual(events[-1][-3:], ("--approve-for-me", "--no-daemon", "resume"))
             self.assertIn("SQLITE_TMPDIR=/tmp", events[-1])
-            self.g["launch"]("codex", "vllm", ["--sandbox=read-only"])
+            self.g["launch"]("codex", "vllm", ["--sandbox=read-only"], "main")
             self.assertNotIn("--approve-for-me", events[-1])
-            self.g["launch"]("shell", "llm-d-router", [])
+            self.g["launch"]("codex", "vllm", [], "feature-a")
+            box = self.g["sandbox_name"]("vllm", "feature-a")
+            self.assertEqual(events[-2][:4], ("sandbox", "create", "--name", box))
+            self.assertEqual(events[-1][:4], ("sandbox", "exec", "--tty", box))
+            self.g["launch"]("shell", "llm-d-router", [], "main")
         self.assertIn(("sandbox", "start", "oss-v4-vllm"), events)
+        self.assertLess(
+            events.index(("sandbox", "provider", "detach", "oss-v4-vllm", "oss-fork-vllm", "--wait")),
+            events.index(("sandbox", "provider", "attach", "oss-v4-vllm", "oss-prfork-vllm", "--wait")),
+        )
         self.assertIn(
             ("sandbox", "provider", "detach", "oss-v4-vllm", "oss-claude-vllm", "--wait"),
             events,
