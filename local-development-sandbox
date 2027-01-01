@@ -27,7 +27,6 @@ POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
 CLI = str(Path.home() / ".local/bin/openshell")
 TEMPLATE = f"oss-dev-v{VERSION}"
-BOX_PREFIX = f"oss-v{VERSION}-"
 
 
 class Broker:
@@ -208,13 +207,14 @@ def codex_login():
 
 
 def sandbox_name(project, instance):
-    if instance == "main":
-        return BOX_PREFIX + project_id(project)
-    # Separate namespace from legacy names. Encode the boundary between labels.
     slug = project_id(project.lower())
-    name = f"oss-v{VERSION}i-{len(slug)}-{slug}-{instance}"
-    if len(name) > 63:
-        return f"oss-v{VERSION}i-h-" + hashlib.sha256(name.encode()).hexdigest()[:32]
+    # A single separator splits at the last hyphen. Reserve a double
+    # separator for instances that themselves contain hyphens.
+    separator = "--" if "-" in instance else "-"
+    name = f"lds-{slug}{separator}{instance}"
+    if len(name) > 63 or "--" in slug or "--" in instance:
+        key = f"{slug}/{instance}".encode()
+        return "lds-" + hashlib.sha256(key).hexdigest()[:32]
     return name
 
 
@@ -395,7 +395,7 @@ def main():
         command.add_argument("project", help="Repository name under " + OWNER)
         command.add_argument(
             "--instance", required=True, action="append", metavar="NAME",
-            help="Workspace name (main reuses the original project sandbox)",
+            help="Persistent workspace name",
         )
     args, extra = parser.parse_known_args()
     instance = None

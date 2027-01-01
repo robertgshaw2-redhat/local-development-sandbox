@@ -152,6 +152,10 @@ class Tests(unittest.TestCase):
 
     def test_instance_names(self):
         name = self.g["sandbox_name"]
+        self.assertEqual(name("vllm", "abc"), "lds-vllm-abc")
+        self.assertEqual(name("vllm", "main"), "lds-vllm-main")
+        self.assertEqual(name("llm-d-router", "main"), "lds-llm-d-router-main")
+        self.assertNotEqual(name("a--b", "c"), name("a", "b-c"))
         self.assertNotEqual(name("a-b", "c"), name("a", "b-c"))
         self.assertNotEqual(name("repo", "a"), name("repo", "b"))
         self.assertNotEqual(name("repo", "a"), name("repo-a", "main"))
@@ -165,7 +169,7 @@ class Tests(unittest.TestCase):
         self.g.update(gateway=Mock(), call=Mock())
         self.g["github"].token = Mock(side_effect=AssertionError)
         self.g["launch"]("stop", "example", [], "main")
-        self.g["call"].assert_called_once_with("sandbox", "stop", "oss-v4-example")
+        self.g["call"].assert_called_once_with("sandbox", "stop", "lds-example-main")
 
     def test_register_missing_profiles(self):
         self.mock_repos()
@@ -307,13 +311,16 @@ class Tests(unittest.TestCase):
             call=call,
             gateway=lambda: None,
             register_profiles=lambda projects: None,
-            names=lambda *k: ["oss-dev-v4", "oss-v4-vllm"],
+            names=lambda *k: ["oss-dev-v4", "lds-vllm-main"],
             codex_login=lambda: ("sample-access", "abc", "{}"),
         )
         with (
             patch.object(self.g["Broker"], "bot", return_value=b"comment-secret"),
             patch("subprocess.check_output", return_value="identity"),
         ):
+            with patch("builtins.print") as output:
+                self.g["launch"]("plan", "vllm", [], "main")
+                self.assertTrue(output.call_args.args[0].startswith("lds-vllm-main |"))
             self.g["launch"]("codex", "vllm", ["resume"], "main")
             self.assertEqual(events[-1][-3:], ("--approve-for-me", "--no-daemon", "resume"))
             self.assertIn("SQLITE_TMPDIR=/tmp", events[-1])
@@ -324,21 +331,21 @@ class Tests(unittest.TestCase):
             self.assertEqual(events[-2][:4], ("sandbox", "create", "--name", box))
             self.assertEqual(events[-1][:4], ("sandbox", "exec", "--tty", box))
             self.g["launch"]("shell", "llm-d-router", [], "main")
-        self.assertIn(("sandbox", "start", "oss-v4-vllm"), events)
+        self.assertIn(("sandbox", "start", "lds-vllm-main"), events)
         self.assertLess(
-            events.index(("sandbox", "provider", "detach", "oss-v4-vllm", "oss-fork-vllm", "--wait")),
-            events.index(("sandbox", "provider", "attach", "oss-v4-vllm", "oss-prfork-vllm", "--wait")),
+            events.index(("sandbox", "provider", "detach", "lds-vllm-main", "oss-fork-vllm", "--wait")),
+            events.index(("sandbox", "provider", "attach", "lds-vllm-main", "oss-prfork-vllm", "--wait")),
         )
         self.assertIn(
-            ("sandbox", "provider", "detach", "oss-v4-vllm", "oss-claude-vllm", "--wait"),
+            ("sandbox", "provider", "detach", "lds-vllm-main", "oss-claude-vllm", "--wait"),
             events,
         )
         self.assertIn(
-            ("sandbox", "provider", "attach", "oss-v4-vllm", "oss-codex-vllm", "--wait"),
+            ("sandbox", "provider", "attach", "lds-vllm-main", "oss-codex-vllm", "--wait"),
             events,
         )
         self.assertTrue(
-            any("--no-auto-providers" in e and "oss-v4-llm-d-router" in e for e in events)
+            any("--no-auto-providers" in e and "lds-llm-d-router-main" in e for e in events)
         )
         for secret in ("fork-secret", "comment-secret", "sample-access"):
             self.assertNotIn(secret, str(events))
