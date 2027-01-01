@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
-VERSION = "2"
+VERSION = "4"
 IMAGE = f"localhost/oss-development:{VERSION}"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
@@ -226,10 +226,13 @@ def launch(action, project, extra):
     account = claims = last = ""
     providers = [fork, comment]
     if action == "codex":
-        # The sandbox image installs only the CLI binary. The background
-        # server requires the full Codex package, including on resume/fork.
+        # The daemon runs a writable copy outside the provider's binary allowlist.
         if "--no-daemon" not in extra:
             extra = ["--no-daemon", *extra]
+        if not any(arg.split("=")[0] in {
+            "--approve-for-me", "--ask-for-approval", "-a", "--sandbox", "-s",
+        } for arg in extra):
+            extra = ["--approve-for-me", *extra]
         last, account, claims = codex_login()
         provision(model, "oss-codex", "CODEX_AUTH_ACCESS_TOKEN", last, existing)
         providers.append(model)
@@ -338,7 +341,6 @@ def launch(action, project, extra):
             "--tty",
             box,
             "--",
-            # SQLite needs a writable temporary directory for Codex migrations.
             *(["/usr/bin/env", "SQLITE_TMPDIR=/tmp"] if action == "codex" else []),
             "/usr/local/bin/oss-start",
             action,
