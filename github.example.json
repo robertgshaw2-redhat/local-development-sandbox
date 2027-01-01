@@ -1,0 +1,9 @@
+{
+  "fork_owner": "your-github-login",
+  "commenter": "your-machine-account",
+  "app_keychain_service": "oss-agent-dev-app",
+  "upstreams": {
+    "vllm": "vllm-project/vllm",
+    "llm-d-router": "llm-d/llm-d-router"
+  }
+}

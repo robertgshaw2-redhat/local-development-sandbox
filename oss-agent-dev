@@ -4,16 +4,20 @@ import base64
 import getpass
 import json
 import os
-import runpy
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 from urllib.error import HTTPError
 
 HERE = Path(__file__).resolve().parent
-PROJECTS = {"vllm": "vllm-project/vllm", "llm-d-router": "llm-d/llm-d-router"}
+# Isolated Python (-I) omits the launcher's directory from the import path.
+sys.path.insert(0, str(HERE))
+import github_auth as github  # noqa: E402
+
+OWNER, PROJECTS = github.OWNER, github.PROJECTS
 IMAGE = "localhost/oss-development:1"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
@@ -24,24 +28,17 @@ TEMPLATE = "oss-dev-v1"
 class Broker:
     def __init__(self, project):
         self.upstream = PROJECTS[project]
-        self.fork = "robertgshaw2-redhat/" + project
-        self.gh = runpy.run_path(str(HERE / "bin/gh-agent"))[
-            "token"
-        ].__globals__
-        self.gh["UPSTREAM"] = "repos/" + self.upstream
+        self.fork = OWNER + "/" + project
         self.expiry = 0
 
     def token(self):
         if time.monotonic() >= self.expiry:
-            self.cached = self.gh["token"](self.fork)
+            self.cached = github.token(self.fork)
             self.expiry = time.monotonic() + 3000
         return self.cached
 
     def bot(self):
-        login = "robshaw-agent-commenter"
-        token = self.gh["keychain"](None, b"gh-agent-vllm-comment-bot", login.encode())
-        self.gh["verify_bot"](token, login)
-        return token
+        return github.bot_token(self.upstream)
 
 
 def gateway():
@@ -87,11 +84,24 @@ def names(*kind):
     return call(*kind, "list", "--names", capture=True).splitlines()
 
 
+def render_profiles(directory):
+    for profile in (HERE / "profiles").glob("*.yaml"):
+        text = profile.read_text()
+        if profile.stem.startswith(("fork-", "comment-")):
+            project = profile.stem.split("-", 1)[1]
+            text = text.replace("{{FORK}}", OWNER + "/" + project)
+            text = text.replace("{{UPSTREAM}}", PROJECTS[project])
+        (directory / profile.name).write_text(text)
+
+
 def build():
     subprocess.run([*POD, "build", "-t", IMAGE, str(HERE)], check=True)
-    for profile in sorted((HERE / "profiles").glob("*.yaml")):
-        call("provider", "profile", "lint", "-f", str(profile))
-    call("provider", "profile", "import", "--from", str(HERE / "profiles"))
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        render_profiles(directory)
+        for profile in sorted(directory.glob("*.yaml")):
+            call("provider", "profile", "lint", "-f", str(profile))
+        call("provider", "profile", "import", "--from", temp)
     if TEMPLATE not in names("sandbox", "template"):
         call("sandbox", "template", "create", TEMPLATE, "--image", IMAGE)
 
@@ -262,10 +272,27 @@ def launch(action, project, extra):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Local OpenShell OSS workspaces")
+    name = Path(sys.argv[0]).name
+    if name in ("vllm-app", "vllm-push", "vllm-gh", "vllm-token"):
+        return github.command(sys.argv[1:], name)
+    if sys.argv[1:2] == ["github"]:
+        return github.command(sys.argv[2:])
+    parser = argparse.ArgumentParser(
+        description="Local OpenShell workspaces",
+        epilog="See oss-agent-dev github --help for GitHub authentication and commands.",
+    )
     parser.add_argument(
         "action",
-        choices=["plan", "doctor", "build", "shell", "claude", "cc", "codex", "stop"],
+        choices=[
+            "github",
+            "plan",
+            "doctor",
+            "build",
+            "shell",
+            "claude",
+            "codex",
+            "stop",
+        ],
     )
     parser.add_argument("project", nargs="?", choices=list(PROJECTS))
     parser.add_argument("extra", nargs=argparse.REMAINDER)
@@ -275,9 +302,7 @@ def main():
         return build()
     if not args.project:
         parser.error("Choose vllm or llm-d-router.")
-    return launch(
-        "claude" if args.action == "cc" else args.action, args.project, args.extra
-    )
+    return launch(args.action, args.project, args.extra)
 
 
 if __name__ == "__main__":

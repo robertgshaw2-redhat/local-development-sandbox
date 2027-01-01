@@ -16,5 +16,5 @@ endpoints:
     protocol: rest
     enforcement: enforce
     rules:
-      - allow: { method: GET, path: "/repos/vllm-project/vllm/pulls/*" }
-      - allow: { method: POST, path: "/repos/vllm-project/vllm/issues/*/comments" }
+      - allow: { method: GET, path: "/repos/{{UPSTREAM}}/pulls/*" }
+      - allow: { method: POST, path: "/repos/{{UPSTREAM}}/issues/*/comments" }
