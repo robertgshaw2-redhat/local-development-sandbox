@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 export HOME=/sandbox CODEX_HOME=/sandbox/.codex GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 DISABLE_AUTOUPDATER=1
-export OSS_UPSTREAM="$2" GH_REPO="$3" GIT_TERMINAL_PROMPT=0
+export LDS_UPSTREAM="$2" GH_REPO="$3" GIT_TERMINAL_PROMPT=0
 export PATH="/usr/local/go/bin:/sandbox/go/bin:/sandbox/.local/bin:$PATH"
 cd /sandbox
 git config --global credential.useHttpPath true

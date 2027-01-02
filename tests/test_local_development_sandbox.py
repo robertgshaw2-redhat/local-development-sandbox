@@ -74,11 +74,22 @@ class Tests(unittest.TestCase):
 
         gh.api = Mock(side_effect=get_repo)
 
+    def test_provider_names(self):
+        self.mock_repos()
+        self.g["render_profiles"](self.home)
+        self.g["render_profiles"](self.home, self.g["Broker"]("vllm"))
+        for name in ("lds-claude", "lds-codex", "lds-fork-vllm", "lds-comment-vllm"):
+            profile = (self.home / f"{name}.yaml").read_text()
+            self.assertIn(f"id: {name}\n", profile)
+            self.assertIn("display_name: LDS ", profile)
+        self.assertIn("env_vars: [LDS_COMMENT_TOKEN]", profile)
+        self.assertIn("binaries: [/usr/local/lib/comment/gh]", profile)
+
     def test_discovery(self):
         self.mock_repos()
         self.data["upstreams"] = {"vllm": "wrong/repo"}
         self.config.write_text(json.dumps(self.data))
-        self.assertEqual(len(self.g["github"].read_config()), 3)
+        self.assertEqual(self.g["github"].read_config(), ("sample-dev", "sample-commenter"))
         for project in ("My_Fork.py", "local-development-sandbox", "vllm"):
             broker = self.g["Broker"](project)
             self.g["render_profiles"](self.home, broker)
@@ -100,7 +111,7 @@ class Tests(unittest.TestCase):
             )
             self.assertNotRegex(profile, r"method: (PATCH|PUT|DELETE)")
             self.assertNotIn("operation_type: mutation", profile)
-        self.assertIn("/vllm-project/vllm/issues/", (self.home / "oss-ghcomment-vllm.yaml").read_text())
+        self.assertIn("/vllm-project/vllm/issues/", (self.home / "lds-comment-vllm.yaml").read_text())
 
     def test_issue_permission_is_scoped_to_selected_repo(self):
         gh = self.g["github"]
@@ -207,7 +218,7 @@ class Tests(unittest.TestCase):
         self.g["call"] = call
         self.g["register_profiles"](broker)
         self.g["register_profiles"](broker)
-        self.assertCountEqual(imported, ["lds-fork-vllm.yaml", "oss-ghcomment-vllm.yaml"])
+        self.assertCountEqual(imported, ["lds-fork-vllm.yaml", "lds-comment-vllm.yaml"])
         installed[0]["endpoints"] = []
         with self.assertRaisesRegex(SystemExit, "routes differ"):
             self.g["register_profiles"](broker)
@@ -228,7 +239,7 @@ class Tests(unittest.TestCase):
             )
             self.assertIn(
                 "/" + up + "/issues/*/comments",
-                (self.home / f"oss-ghcomment-{project}.yaml").read_text(),
+                (self.home / f"lds-comment-{project}.yaml").read_text(),
             )
 
     def test_doctor_imports_key_once(self):
@@ -245,7 +256,35 @@ class Tests(unittest.TestCase):
         (self.config.parent / "app.json").write_text('{"id":123456}')
         with patch.object(gh, "keychain", return_value=b"pem"), patch.object(gh, "sign", return_value=b"signature"):
             self.assertEqual(len(gh.jwt_token().split(".")), 3)
-        self.assertEqual(gh.BOT_SERVICE, b"gh-agent-oss-agent-dev-comment-bot")
+        self.assertEqual(gh.APP_SERVICE, "lds-app")
+        self.assertEqual(gh.BOT_SERVICE, b"lds-comment-bot")
+
+    def test_keychain_migration(self):
+        gh = self.g["github"]
+        migrate = runpy.run_path(str(ROOT / "install/migrate_keychain.py"))["migrate"]
+        settings = dict(self.data, app_keychain_service="robshaw-vllm-dev-agent")
+        self.config.write_text(json.dumps(settings))
+        original = {
+            (b"robshaw-vllm-dev-agent", b"sample-dev"): b"pem",
+            (b"gh-agent-oss-agent-dev-comment-bot", b"sample-commenter"): b"token",
+        }
+        bot = (b"lds-comment-bot", b"sample-commenter")
+        items = {**original, bot: b"different"}
+
+        def keychain(save, service, account):
+            return items.setdefault((service, account), save)
+
+        with patch.object(gh, "keychain", keychain), patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit, "Could not verify"):
+                migrate()
+            self.assertEqual(json.loads(self.config.read_text()), settings)
+            self.assertEqual(items.pop(bot), b"different")
+            migrate()
+            migrate()
+        self.assertEqual(json.loads(self.config.read_text()), self.data)
+        self.assertEqual(items, {
+            **original, bot: b"token", (b"lds-app", b"sample-dev"): b"pem",
+        })
 
     def test_app_jwt(self):
         gh = self.g["github"]
@@ -332,7 +371,7 @@ class Tests(unittest.TestCase):
         version = self.g["VERSION"]
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
         template = "lds-dev-v" + version.replace(".", "-")
-        templates = ["oss-dev-v5"]
+        templates = ["lds-dev-v0-2-0"]
         create = Mock()
         self.g.update(names=lambda *args: templates, register_profiles=Mock(), call=create)
         with patch("subprocess.run"):
@@ -352,7 +391,7 @@ class Tests(unittest.TestCase):
             if args[:2] == ("sandbox", "get"):
                 return "Phase: Stopped"
             if args[:3] == ("sandbox", "provider", "list"):
-                return '["oss-claude-vllm","oss-prfork-vllm","oss-comment-vllm"]'
+                return '["lds-claude-vllm","lds-comment-vllm"]'
             return 0
 
         self.g.update(
@@ -371,6 +410,7 @@ class Tests(unittest.TestCase):
                 self.assertTrue(output.call_args.args[0].startswith("lds-vllm-main |"))
             self.g["launch"]("codex", "vllm", ["resume"], "main")
             self.assertEqual(events[-1][-3:], ("--approve-for-me", "--no-daemon", "resume"))
+            self.assertIn("/usr/local/bin/lds-start", events[-1])
             self.assertIn("SQLITE_TMPDIR=/tmp", events[-1])
             self.g["launch"]("codex", "vllm", ["--sandbox=read-only"], "main")
             self.assertNotIn("--approve-for-me", events[-1])
@@ -382,15 +422,11 @@ class Tests(unittest.TestCase):
             self.g["launch"]("shell", "llm-d-router", [], "main")
         self.assertIn(("sandbox", "start", "lds-vllm-main"), events)
         self.assertLess(
-            events.index(("sandbox", "provider", "detach", "lds-vllm-main", "oss-prfork-vllm", "--wait")),
+            events.index(("sandbox", "provider", "detach", "lds-vllm-main", "lds-claude-vllm", "--wait")),
             events.index(("sandbox", "provider", "attach", "lds-vllm-main", "lds-fork-vllm", "--wait")),
         )
         self.assertIn(
-            ("sandbox", "provider", "detach", "lds-vllm-main", "oss-claude-vllm", "--wait"),
-            events,
-        )
-        self.assertIn(
-            ("sandbox", "provider", "attach", "lds-vllm-main", "oss-codex-vllm", "--wait"),
+            ("sandbox", "provider", "attach", "lds-vllm-main", "lds-codex-vllm", "--wait"),
             events,
         )
         self.assertTrue(
@@ -464,8 +500,8 @@ class Tests(unittest.TestCase):
         with (
             patch.dict(
                 os.environ,
-                OSS_UPSTREAM="llm-d/llm-d-router",
-                OSS_COMMENT_TOKEN="placeholder",
+                LDS_UPSTREAM="llm-d/llm-d-router",
+                LDS_COMMENT_TOKEN="placeholder",
             ),
             patch("subprocess.check_output") as request,
         ):

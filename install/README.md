@@ -51,7 +51,7 @@ make -C install install-cli
 
 ## 4. Configure GitHub
 
-Copy the example and edit the two logins. Leave `app_keychain_service` unchanged and keep secrets out of the file.
+Copy the example and edit the two logins. Keep secrets out of the file.
 
 ```sh
 mkdir -p -m 700 ~/.config/lds
@@ -121,6 +121,20 @@ lds claude "$REPO_NAME" --instance main
 ```
 
 If either login expires, sign in again on your Mac and relaunch. See [Manage instances](../README.md#manage-instances) for parallel work and stopping sandboxes.
+
+## Upgrade from v0.2.0
+
+Run from the updated checkout on your Mac. The migration copies the existing credentials to `lds-app` and `lds-comment-bot` without printing or overwriting them. It verifies both copies before removing the service setting from `~/.config/lds/github.json`. It leaves `app.json` and both original Keychain items intact.
+
+```sh
+make -C install test
+python3 -I install/migrate_keychain.py
+lds build
+lds doctor
+lds shell local-development-sandbox --instance v030
+```
+
+Choose an unused instance name so the new image and providers start together. In the sandbox, run `gh api "repos/$GH_REPO" --jq .full_name`. Keep old credentials and resources until both identities and the fresh instance work. Check old clones for uncommitted and unpushed work and check for shared dependencies before retiring providers, profiles, templates or containers.
 
 ## Add a project
 

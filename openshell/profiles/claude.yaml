@@ -1,5 +1,5 @@
-id: oss-claude
-display_name: Claude Code subscription
+id: lds-claude
+display_name: LDS Claude Code subscription
 credentials:
   - name: oauth_token
     env_vars: [CLAUDE_CODE_OAUTH_TOKEN]

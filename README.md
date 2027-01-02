@@ -6,6 +6,8 @@ Run Claude Code or Codex on your Mac in a persistent OpenShell sandbox. Each nam
 
 [Set up your Mac](install/README.md) once, including GitHub access and your agent login.
 
+Upgrading from v0.2.0? [Migrate your Mac credentials](install/README.md#upgrade-from-v020) before launching a fresh instance.
+
 Set `REPO_NAME` in each terminal on your Mac, then launch either agent.
 
 ```sh
@@ -41,6 +43,7 @@ local-development-sandbox/
 │   ├── README.md                     Mac setup and GitHub configuration
 │   ├── gateway.py                    Install the local OpenShell gateway
 │   ├── github.example.json           Sample GitHub account settings
+│   ├── migrate_keychain.py            One-time v0.3.0 upgrade
 │   └── launchagent.plist.template    Start the gateway at login
 ├── openshell/                        Sandbox policy and provider profiles
 ├── sandbox/                          Container image, startup and agent helpers
@@ -51,4 +54,4 @@ local-development-sandbox/
 
 Run `make -C install test` from the repository root. After changing the sandbox image, run `lds build` before creating new sandboxes.
 
-Set `VERSION` in `local-development-sandbox` without the `v` prefix. For example, `0.1.0` produces image `lds-dev:v0.1.0` and template `lds-dev-v0-1-0`. Bump the minor version for features. Reserve patch releases for bug fixes.
+Set `VERSION` in `local-development-sandbox` without the `v` prefix. For example, `0.3.0` produces image `lds-dev:v0.3.0` and template `lds-dev-v0-3-0`. Bump the minor version for features. Reserve patch releases for bug fixes.
