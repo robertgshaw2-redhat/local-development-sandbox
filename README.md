@@ -6,7 +6,7 @@ Run Claude Code or Codex on your Mac in a persistent OpenShell sandbox. Each nam
 
 [Set up your Mac](install/README.md) once, including GitHub access and your agent login.
 
-Upgrading from v0.2.0? [Migrate your Mac credentials](install/README.md#upgrade-from-v020) before launching a fresh instance.
+Upgrading from v0.2.0? [Prepare your Mac credentials](install/README.md#upgrade-from-v020) before launching a fresh instance.
 
 Set `REPO_NAME` in each terminal on your Mac, then launch either agent.
 
@@ -43,7 +43,6 @@ local-development-sandbox/
 │   ├── README.md                     Mac setup and GitHub configuration
 │   ├── gateway.py                    Install the local OpenShell gateway
 │   ├── github.example.json           Sample GitHub account settings
-│   ├── migrate_keychain.py            One-time v0.3.0 upgrade
 │   └── launchagent.plist.template    Start the gateway at login
 ├── openshell/                        Sandbox policy and provider profiles
 ├── sandbox/                          Container image, startup and agent helpers

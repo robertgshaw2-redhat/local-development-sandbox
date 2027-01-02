@@ -259,33 +259,6 @@ class Tests(unittest.TestCase):
         self.assertEqual(gh.APP_SERVICE, "lds-app")
         self.assertEqual(gh.BOT_SERVICE, b"lds-comment-bot")
 
-    def test_keychain_migration(self):
-        gh = self.g["github"]
-        migrate = runpy.run_path(str(ROOT / "install/migrate_keychain.py"))["migrate"]
-        settings = dict(self.data, app_keychain_service="robshaw-vllm-dev-agent")
-        self.config.write_text(json.dumps(settings))
-        original = {
-            (b"robshaw-vllm-dev-agent", b"sample-dev"): b"pem",
-            (b"gh-agent-oss-agent-dev-comment-bot", b"sample-commenter"): b"token",
-        }
-        bot = (b"lds-comment-bot", b"sample-commenter")
-        items = {**original, bot: b"different"}
-
-        def keychain(save, service, account):
-            return items.setdefault((service, account), save)
-
-        with patch.object(gh, "keychain", keychain), patch("builtins.print"):
-            with self.assertRaisesRegex(SystemExit, "Could not verify"):
-                migrate()
-            self.assertEqual(json.loads(self.config.read_text()), settings)
-            self.assertEqual(items.pop(bot), b"different")
-            migrate()
-            migrate()
-        self.assertEqual(json.loads(self.config.read_text()), self.data)
-        self.assertEqual(items, {
-            **original, bot: b"token", (b"lds-app", b"sample-dev"): b"pem",
-        })
-
     def test_app_jwt(self):
         gh = self.g["github"]
         with patch("urllib.request.urlopen") as fetch:

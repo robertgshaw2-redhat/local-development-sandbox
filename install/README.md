@@ -124,11 +124,10 @@ If either login expires, sign in again on your Mac and relaunch. See [Manage ins
 
 ## Upgrade from v0.2.0
 
-Run from the updated checkout on your Mac. The migration copies the existing credentials to `lds-app` and `lds-comment-bot` without printing or overwriting them. It verifies both copies before removing the service setting from `~/.config/lds/github.json`. It leaves `app.json` and both original Keychain items intact.
+Before running `lds doctor`, copy the existing App key and commenter token to the login Keychain services `lds-app` and `lds-comment-bot` respectively. Keep the same accounts and retain the originals until verified. Keep only `fork_owner` and `commenter` in `~/.config/lds/github.json`. Leave `app.json` unchanged.
 
 ```sh
 make -C install test
-python3 -I install/migrate_keychain.py
 lds build
 lds doctor
 lds shell local-development-sandbox --instance v030
