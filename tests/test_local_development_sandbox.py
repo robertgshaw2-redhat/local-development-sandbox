@@ -87,19 +87,34 @@ class Tests(unittest.TestCase):
         slug = self.g["project_id"]("My_Fork.py")
         self.assertRegex(slug, "^[a-z0-9-]+$")
         self.assertNotEqual(slug, self.g["project_id"](slug))
-        fork = (self.home / f"prfork-{slug}.yaml").read_text()
+        fork = (self.home / f"lds-fork-{slug}.yaml").read_text()
         self.assertIn("/sample-dev/My_Fork.py.git/git-receive-pack", fork)
         self.assertIn("/example/another-name.git/git-upload-pack", fork)
-        own = (self.home / "prfork-local-development-sandbox.yaml").read_text()
+        own = (self.home / "lds-fork-local-development-sandbox.yaml").read_text()
         self.assertEqual(own.count("git-upload-pack"), 1)
         for profile, repo in [(own, "local-development-sandbox"), (fork, "My_Fork.py")]:
-            self.assertIn('id: oss-prfork-', profile)
+            self.assertIn('id: lds-fork-', profile)
             self.assertEqual(
                 re.findall(r'method: POST, path: "(/repos/[^"]+)"', profile),
-                [f"/repos/sample-dev/{repo}/pulls"],
+                [f"/repos/sample-dev/{repo}/pulls", f"/repos/sample-dev/{repo}/issues"],
             )
+            self.assertNotRegex(profile, r"method: (PATCH|PUT|DELETE)")
             self.assertNotIn("operation_type: mutation", profile)
-        self.assertIn("/vllm-project/vllm/issues/", (self.home / "ghcomment-vllm.yaml").read_text())
+        self.assertIn("/vllm-project/vllm/issues/", (self.home / "oss-ghcomment-vllm.yaml").read_text())
+
+    def test_issue_permission_is_scoped_to_selected_repo(self):
+        gh = self.g["github"]
+        gh.jwt_token = Mock(return_value="jwt")
+        gh.app_api = Mock(side_effect=[
+            {"id": 7, "repository_selection": "selected"}, {"token": "scoped"}
+        ])
+        gh.api = Mock(return_value={
+            "total_count": 1, "repositories": [{"full_name": "sample-dev/vllm"}]
+        })
+        self.assertEqual(gh.token("sample-dev/vllm"), "scoped")
+        payload = gh.app_api.call_args.args[2]
+        self.assertEqual(payload["repositories"], ["vllm"])
+        self.assertEqual(payload["permissions"]["issues"], "write")
 
     def test_doctor_installation(self):
         gh = self.g["github"]
@@ -184,7 +199,7 @@ class Tests(unittest.TestCase):
             if "import" in args:
                 for path in Path(args[-1]).glob("*.yaml"):
                     paths = re.findall(r'path: "([^"]+)"', path.read_text())
-                    installed.append({"id": "oss-" + path.stem, "endpoints": [
+                    installed.append({"id": path.read_text().splitlines()[0].split()[1], "endpoints": [
                         {"rules": [{"allow": {"path": route}} for route in paths]}
                     ]})
                     imported.append(path.name)
@@ -192,7 +207,7 @@ class Tests(unittest.TestCase):
         self.g["call"] = call
         self.g["register_profiles"](broker)
         self.g["register_profiles"](broker)
-        self.assertCountEqual(imported, ["prfork-vllm.yaml", "ghcomment-vllm.yaml"])
+        self.assertCountEqual(imported, ["lds-fork-vllm.yaml", "oss-ghcomment-vllm.yaml"])
         installed[0]["endpoints"] = []
         with self.assertRaisesRegex(SystemExit, "routes differ"):
             self.g["register_profiles"](broker)
@@ -209,11 +224,11 @@ class Tests(unittest.TestCase):
             self.assertEqual(b.fork, "sample-dev/" + project)
             self.assertIn(
                 "/" + b.fork + ".git/git-receive-pack",
-                (self.home / f"prfork-{project}.yaml").read_text(),
+                (self.home / f"lds-fork-{project}.yaml").read_text(),
             )
             self.assertIn(
                 "/" + up + "/issues/*/comments",
-                (self.home / f"ghcomment-{project}.yaml").read_text(),
+                (self.home / f"oss-ghcomment-{project}.yaml").read_text(),
             )
 
     def test_doctor_imports_key_once(self):
@@ -337,7 +352,7 @@ class Tests(unittest.TestCase):
             if args[:2] == ("sandbox", "get"):
                 return "Phase: Stopped"
             if args[:3] == ("sandbox", "provider", "list"):
-                return '["oss-claude-vllm","oss-fork-vllm","oss-comment-vllm"]'
+                return '["oss-claude-vllm","oss-prfork-vllm","oss-comment-vllm"]'
             return 0
 
         self.g.update(
@@ -367,8 +382,8 @@ class Tests(unittest.TestCase):
             self.g["launch"]("shell", "llm-d-router", [], "main")
         self.assertIn(("sandbox", "start", "lds-vllm-main"), events)
         self.assertLess(
-            events.index(("sandbox", "provider", "detach", "lds-vllm-main", "oss-fork-vllm", "--wait")),
-            events.index(("sandbox", "provider", "attach", "lds-vllm-main", "oss-prfork-vllm", "--wait")),
+            events.index(("sandbox", "provider", "detach", "lds-vllm-main", "oss-prfork-vllm", "--wait")),
+            events.index(("sandbox", "provider", "attach", "lds-vllm-main", "lds-fork-vllm", "--wait")),
         )
         self.assertIn(
             ("sandbox", "provider", "detach", "lds-vllm-main", "oss-claude-vllm", "--wait"),
