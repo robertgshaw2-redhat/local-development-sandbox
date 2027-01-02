@@ -1,16 +1,15 @@
-id: oss-ghcomment-{{ID}}
-display_name: OSS comment {{PROJECT}}
+id: lds-comment-{{ID}}
+display_name: LDS comment {{PROJECT}}
 credentials:
   - name: api_token
-    env_vars: [OSS_COMMENT_TOKEN]
+    env_vars: [LDS_COMMENT_TOKEN]
     required: true
     stable_placeholder: true
     auth_style: bearer
     header_name: authorization
 discovery:
   credentials: [api_token]
-# Keep curl for existing containers.
-binaries: [/usr/local/lib/comment/gh, /usr/bin/curl]
+binaries: [/usr/local/lib/comment/gh]
 endpoints:
   - host: api.github.com
     port: 443

@@ -1,5 +1,5 @@
-id: oss-codex
-display_name: OSS Codex local login
+id: lds-codex
+display_name: LDS Codex local login
 credentials:
   - name: access_token
     env_vars: [CODEX_AUTH_ACCESS_TOKEN]

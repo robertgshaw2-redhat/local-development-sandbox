@@ -16,8 +16,8 @@ root = Path.home() / ".config/lds"
 CONFIG = root / "github.json"
 key = root / "private-key.pem"
 meta = root / "app.json"
-# Keychain service names are independent of the config directory.
-BOT_SERVICE = b"gh-agent-oss-agent-dev-comment-bot"
+APP_SERVICE = "lds-app"
+BOT_SERVICE = b"lds-comment-bot"
 
 
 def valid_repo(name):
@@ -29,18 +29,15 @@ def read_config(path=CONFIG):
         data = json.loads(path.read_text())
         owner = data["fork_owner"].lower()
         bot = data["commenter"].lower()
-        service = data["app_keychain_service"]
         login = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?"
         if owner == bot or not all(re.fullmatch(login, s) for s in (owner, bot)):
             raise ValueError("use two distinct GitHub logins")
-        if not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", service):
-            raise ValueError("invalid Keychain service")
-        return owner, bot, service
+        return owner, bot
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
         raise SystemExit(f"Check {path} against install/github.example.json ({exc})") from None
 
 
-OWNER, BOT_LOGIN, APP_SERVICE = read_config()
+OWNER, BOT_LOGIN = read_config()
 permissions = dict(
     contents="write",
     pull_requests="write",

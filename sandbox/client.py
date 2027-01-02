@@ -26,14 +26,14 @@ def main(args):
     if not body.strip() or len(body) > 65536:
         sys.exit("Invalid comment length")
 
-    target = os.environ["OSS_UPSTREAM"]
+    target = os.environ["LDS_UPSTREAM"]
 
     def call(path, data=None):
         cmd = ["/usr/local/lib/comment/gh", "api", "--hostname", "github.com",
                "repos/" + target + path]
         if data:
             cmd += ["--method", "POST", "--input", "-"]
-        env = {"HOME": "/var/empty", "GH_TOKEN": os.environ["OSS_COMMENT_TOKEN"], "GH_PROMPT_DISABLED": "1",
+        env = {"HOME": "/var/empty", "GH_TOKEN": os.environ["LDS_COMMENT_TOKEN"], "GH_PROMPT_DISABLED": "1",
                "GH_NO_UPDATE_NOTIFIER": "1"}
         if "SSL_CERT_FILE" in os.environ:
             env["SSL_CERT_FILE"] = os.environ["SSL_CERT_FILE"]

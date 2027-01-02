@@ -10,6 +10,6 @@ RUN npm install --global --prefix /usr @anthropic-ai/claude-code@2.1.358 @openai
 RUN install -D /usr/bin/gh /usr/local/lib/comment/gh
 COPY --chmod=755 client.py /usr/local/bin/local-development-sandbox
 RUN ln -s local-development-sandbox /usr/local/bin/lds
-COPY --chmod=755 start.sh /usr/local/bin/oss-start
+COPY --chmod=755 start.sh /usr/local/bin/lds-start
 COPY prepare_auth.py /usr/local/lib/prepare_auth.py
 WORKDIR /sandbox

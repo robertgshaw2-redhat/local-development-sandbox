@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 IMAGE = f"lds-dev:v{VERSION}"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
@@ -102,7 +102,7 @@ def render_profiles(directory, broker=None):
         template = profile.read_text()
         if profile.stem not in ("fork", "comment"):
             if broker is None:
-                (directory / f"oss-{profile.name}").write_text(template)
+                (directory / f"lds-{profile.name}").write_text(template)
             continue
         if broker is not None:
             project = broker.fork.split("/")[1]
@@ -117,8 +117,7 @@ def render_profiles(directory, broker=None):
             text = text.replace("{{FORK}}", broker.fork)
             text = text.replace("{{UPSTREAM}}", broker.upstream)
             # Version profile IDs when gateway routes or binary allowlists change.
-            kind = "lds-fork" if profile.stem == "fork" else "oss-ghcomment"
-            (directory / f"{kind}-{slug}.yaml").write_text(text)
+            (directory / f"lds-{profile.stem}-{slug}.yaml").write_text(text)
 
 
 def register_profiles(broker=None):
@@ -228,8 +227,8 @@ def launch(action, project, extra, instance):
     slug = project_id(repo)
     box = sandbox_name(repo, instance) if instance else None
     fork = "lds-fork-" + slug
-    comment = "oss-ghcomment-" + slug
-    model = "oss-" + action + "-" + slug
+    comment = "lds-comment-" + slug
+    model = "lds-" + action + "-" + slug
     print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
     if action == "plan":
         return
@@ -252,12 +251,12 @@ def launch(action, project, extra, instance):
             } for arg in extra):
                 extra = ["--approve-for-me", *extra]
             last, account, claims = codex_login()
-            provision(model, "oss-codex", "CODEX_AUTH_ACCESS_TOKEN", last, existing)
+            provision(model, "lds-codex", "CODEX_AUTH_ACCESS_TOKEN", last, existing)
             providers.append(model)
         elif action == "claude":
             last = claude_login()
             if last:
-                provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", last, existing)
+                provision(model, "lds-claude", "CLAUDE_CODE_OAUTH_TOKEN", last, existing)
             elif model not in existing:
                 if not sys.stdin.isatty():
                     sys.exit("Run interactively for the first Claude subscription login.")
@@ -266,12 +265,12 @@ def launch(action, project, extra, instance):
                 ).strip()
                 if not secret.startswith("sk-ant-oat"):
                     sys.exit("Expected a Claude subscription token.")
-                provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", secret, existing)
+                provision(model, "lds-claude", "CLAUDE_CODE_OAUTH_TOKEN", secret, existing)
             providers.append(model)
         bot = broker.bot(initialize=action == "doctor").decode("ascii")
         app = broker.token()
         provision(fork, fork, "GH_TOKEN", app, existing)
-        provision(comment, comment, "OSS_COMMENT_TOKEN", bot, existing)
+        provision(comment, comment, "LDS_COMMENT_TOKEN", bot, existing)
         if action == "doctor":
             print("Verified both GitHub identities and synchronized gateway providers.")
             return
@@ -301,7 +300,7 @@ def launch(action, project, extra, instance):
             ):
                 call("sandbox", "start", box)
             attached = call("sandbox", "provider", "list", box, "-o", "json", capture=True)
-            for prefix in ("oss-fork-", "oss-prfork-", "oss-comment-", "oss-claude-", "oss-codex-"):
+            for prefix in ("lds-claude-", "lds-codex-"):
                 other = prefix + slug
                 if other not in providers and json.dumps(other) in attached:
                     call("sandbox", "provider", "detach", box, other, "--wait")
@@ -327,7 +326,7 @@ def launch(action, project, extra, instance):
                 if action == "claude" and last:
                     new = claude_login()
                     if new and new != last:
-                        provision(model, "oss-claude", "CLAUDE_CODE_OAUTH_TOKEN", new, existing)
+                        provision(model, "lds-claude", "CLAUDE_CODE_OAUTH_TOKEN", new, existing)
                         last = new
                 if action == "codex":
                     new, who, _ = codex_login()
@@ -335,7 +334,7 @@ def launch(action, project, extra, instance):
                         sys.exit("Account changed")
                     if new != last:
                         provision(
-                            model, "oss-codex", "CODEX_AUTH_ACCESS_TOKEN", new, existing
+                            model, "lds-codex", "CODEX_AUTH_ACCESS_TOKEN", new, existing
                         )
                         last = new
             except (
@@ -361,7 +360,7 @@ def launch(action, project, extra, instance):
             box,
             "--",
             *(["/usr/bin/env", "SQLITE_TMPDIR=/tmp"] if action == "codex" else []),
-            "/usr/local/bin/oss-start",
+            "/usr/local/bin/lds-start",
             action,
             broker.upstream,
             broker.fork,
