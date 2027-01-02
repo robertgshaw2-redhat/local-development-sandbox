@@ -15,7 +15,7 @@ lds codex "$REPO_NAME" --instance main
 lds claude "$REPO_NAME" --instance main
 ```
 
-Ask your agent to commit, push, and open a pull request against the [selected repository](install/README.md#add-a-project).
+Ask your agent to open issues or pull requests in the [selected repository](install/README.md#add-a-project).
 
 ## Manage instances
 
@@ -51,4 +51,4 @@ local-development-sandbox/
 
 Run `make -C install test` from the repository root. After changing the sandbox image, run `lds build` before creating new sandboxes.
 
-Set `VERSION` in `local-development-sandbox` without the `v` prefix. For example, `0.1.0` produces image `lds-dev:v0.1.0` and template `lds-dev-v0-1-0`. Use `v0.2.0` for the next feature release. Reserve patch releases for bug fixes.
+Set `VERSION` in `local-development-sandbox` without the `v` prefix. For example, `0.1.0` produces image `lds-dev:v0.1.0` and template `lds-dev-v0-1-0`. Bump the minor version for features. Reserve patch releases for bug fixes.

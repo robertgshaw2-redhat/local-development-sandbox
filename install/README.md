@@ -66,8 +66,10 @@ vi ~/.config/lds/github.json
 
 ### Create the GitHub App
 
+**Upgrading to v0.2.0?** In [GitHub App settings](https://github.com/settings/apps), open your App’s **Permissions & events**, set **Issues** to **Read and write**, and save. Approve the change for the [installation](https://github.com/settings/installations). Make sure Issues is enabled on the target repository. Run `lds doctor` on your Mac, then exit and relaunch any active instances.
+
 1. As `fork_owner`, [register a private GitHub App](https://github.com/settings/apps/new). Disable webhooks.
-2. Grant **read and write** for Contents and Pull requests. Grant **read-only** for Actions, Checks and Commit statuses. Keep automatic Metadata access and leave everything else disabled.
+2. Grant **read and write** for Contents, Issues and Pull requests. Grant **read-only** for Actions, Checks and Commit statuses. Keep automatic Metadata access and leave everything else disabled.
 3. Choose **Install App** → your account → **Only select repositories**. Select the public repositories you want to use.
 4. Generate a private key. Replace `123456` with the App ID and use the downloaded filename below. If the key is already in Keychain, only create `app.json`.
 
@@ -92,7 +94,7 @@ make -C install doctor
 
 The first run verifies signing before removing the staged PEM file, stores credentials in Keychain and builds the sandbox image. Look for **Verified both GitHub identities** for each selected public repository. This check posts no comments.
 
-**Before launching an agent**, remember that it can push to the selected repository and publish upstream comments without another prompt. The bot token has broader permissions than the helper. The gateway permits both issue and PR comments because GitHub shares the endpoint. Stopping a sandbox does not revoke credentials.
+**Before launching an agent**, remember that it can push branches and open issues and PRs in the selected repository, and publish upstream comments without another prompt. The bot token has broader permissions than the helper. The gateway permits both issue and PR comments because GitHub shares the endpoint. Stopping a sandbox does not revoke credentials.
 
 ## 6. Launch an agent
 
@@ -139,6 +141,7 @@ For forks, the sandbox clones the parent and pushes to your fork. For original r
 | --- | --- | --- |
 | Mac | `lds plan "$REPO_NAME" --instance main` | Preview the sandbox name and GitHub targets |
 | Mac | `lds shell "$REPO_NAME" --instance main` | Open a shell without an agent |
+| Sandbox | `gh api --method POST "repos/$GH_REPO/issues" -f title="Title" -f body="Details" --jq .html_url` | Open an issue in the selected repository |
 | Sandbox | `git push origin HEAD` | Publish the current branch |
 | Sandbox | `lds comment 123 --body "Review text"` | Publish a comment on upstream PR 123 |
 

@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 import github_auth as github  # noqa: E402
 
 OWNER = github.OWNER
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 IMAGE = f"lds-dev:v{VERSION}"
 POD = ["/opt/podman/bin/podman", "--url", "unix:///var/run/docker.sock"]
 GATEWAY = "dev-local"
@@ -102,7 +102,7 @@ def render_profiles(directory, broker=None):
         template = profile.read_text()
         if profile.stem not in ("fork", "comment"):
             if broker is None:
-                (directory / profile.name).write_text(template)
+                (directory / f"oss-{profile.name}").write_text(template)
             continue
         if broker is not None:
             project = broker.fork.split("/")[1]
@@ -117,7 +117,7 @@ def render_profiles(directory, broker=None):
             text = text.replace("{{FORK}}", broker.fork)
             text = text.replace("{{UPSTREAM}}", broker.upstream)
             # Version profile IDs when gateway routes or binary allowlists change.
-            kind = "prfork" if profile.stem == "fork" else "ghcomment"
+            kind = "lds-fork" if profile.stem == "fork" else "oss-ghcomment"
             (directory / f"{kind}-{slug}.yaml").write_text(text)
 
 
@@ -129,9 +129,9 @@ def register_profiles(broker=None):
         render_profiles(directory, broker)
         for profile in sorted(directory.glob("*.yaml")):
             source = profile.read_text()
-            profile_id = "oss-" + profile.stem
+            profile_id = profile.stem
             if profile_id in installed:
-                if profile.stem.startswith(("prfork-", "ghcomment-")):
+                if broker is not None:
                     paths = {
                         rule["allow"]["path"]
                         for endpoint in installed[profile_id]["endpoints"]
@@ -227,7 +227,7 @@ def launch(action, project, extra, instance):
     repo = broker.fork.split("/")[1]
     slug = project_id(repo)
     box = sandbox_name(repo, instance) if instance else None
-    fork = "oss-prfork-" + slug
+    fork = "lds-fork-" + slug
     comment = "oss-ghcomment-" + slug
     model = "oss-" + action + "-" + slug
     print(f"{box or project} | fork {broker.fork} | comments {broker.upstream}", flush=True)
@@ -301,7 +301,8 @@ def launch(action, project, extra, instance):
             ):
                 call("sandbox", "start", box)
             attached = call("sandbox", "provider", "list", box, "-o", "json", capture=True)
-            for other in ("oss-fork-" + slug, "oss-comment-" + slug, "oss-claude-" + slug, "oss-codex-" + slug):
+            for prefix in ("oss-fork-", "oss-prfork-", "oss-comment-", "oss-claude-", "oss-codex-"):
+                other = prefix + slug
                 if other not in providers and json.dumps(other) in attached:
                     call("sandbox", "provider", "detach", box, other, "--wait")
             for provider in providers:

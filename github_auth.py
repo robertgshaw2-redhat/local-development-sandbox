@@ -44,6 +44,7 @@ OWNER, BOT_LOGIN, APP_SERVICE = read_config()
 permissions = dict(
     contents="write",
     pull_requests="write",
+    issues="write",
     actions="read",
     checks="read",
     statuses="read",

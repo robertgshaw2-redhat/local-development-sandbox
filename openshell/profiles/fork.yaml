@@ -1,5 +1,5 @@
-id: oss-prfork-{{ID}}
-display_name: OSS fork {{PROJECT}}
+id: lds-fork-{{ID}}
+display_name: LDS fork {{PROJECT}}
 credentials:
   - name: api_token
     env_vars: [GH_TOKEN]
@@ -20,6 +20,7 @@ endpoints:
       - allow: { method: GET, path: "/repos/{{FORK}}/**" }
       - allow: { method: GET, path: "/repos/{{UPSTREAM}}/**" }
       - allow: { method: POST, path: "/repos/{{FORK}}/pulls" }
+      - allow: { method: POST, path: "/repos/{{FORK}}/issues" }
   - host: api.github.com
     port: 443
     path: /graphql
