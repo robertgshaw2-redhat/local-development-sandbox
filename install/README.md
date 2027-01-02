@@ -66,8 +66,6 @@ vi ~/.config/lds/github.json
 
 ### Create the GitHub App
 
-**Upgrading to v0.2.0?** In [GitHub App settings](https://github.com/settings/apps), open your App’s **Permissions & events**, set **Issues** to **Read and write**, and save. Approve the change for the [installation](https://github.com/settings/installations). Make sure Issues is enabled on the target repository. Run `lds doctor` on your Mac, then exit and relaunch any active instances.
-
 1. As `fork_owner`, [register a private GitHub App](https://github.com/settings/apps/new). Disable webhooks.
 2. Grant **read and write** for Contents, Issues and Pull requests. Grant **read-only** for Actions, Checks and Commit statuses. Keep automatic Metadata access and leave everything else disabled.
 3. Choose **Install App** → your account → **Only select repositories**. Select the public repositories you want to use.
